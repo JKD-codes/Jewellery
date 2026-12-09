@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { BRAND } from '../config.js';
 import { addStudioLights, createRenderer } from '../three/stage.js';
 import { createAnchor, FrameMap } from './anchors.js';
+import { startGravity, stopGravity, updateGravity } from './gravity.js';
 import { loadTracker, TRACKER_FOR } from './trackers.js';
 
 const HINTS = {
@@ -202,6 +203,7 @@ export class TryOnStudio {
     requestAnimationFrame(() => this.root.classList.add('is-open'));
     this.isOpen = true;
     this.openedAt = performance.now();
+    startGravity();
     this.selectProduct(productId || this.spec?.id || this.products[0].id);
     if (this.mode === 'camera') this.useCamera();
     else this.photoDirty = true;
@@ -214,6 +216,7 @@ export class TryOnStudio {
     this.isOpen = false;
     cancelAnimationFrame(this.raf);
     this._stopCamera();
+    stopGravity();
     this.root.classList.remove('is-open');
     document.body.classList.remove('is-locked');
     this._closeShot();
@@ -522,6 +525,7 @@ export class TryOnStudio {
     }
 
     const visible = this.mode === 'photo' ? !!this.photoFound && !!src : this._tracking();
+    updateGravity(this.mode === 'photo' ? 1 : dt, this.mode === 'camera');
     if (anchor) {
       anchor.setVisible(visible);
       anchor.tick(dt, now / 1000);

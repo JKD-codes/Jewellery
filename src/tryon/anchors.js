@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { buildJewel } from '../three/jewellery.js';
 import { createOccluderMaterial, getShadowTexture } from '../three/materials.js';
 import { GRAVITY, OneEuro, OneEuroVec, PivotSmoother, STEP, Swing } from './filters.js';
+import { gravity } from './gravity.js';
 
 /*
  * Anchors turn tracker landmarks into a pose for the jewellery.
@@ -173,7 +174,7 @@ export class BangleSim {
     v.subVectors(b, prev).multiplyScalar(1 - 1.5 * STEP);
     prev.copy(b);
     b.add(v);
-    b.y -= GRAVITY * STEP * STEP;
+    b.addScaledVector(gravity, GRAVITY * STEP * STEP);
 
     L.subVectors(b, o).applyQuaternion(qi);
     PL.subVectors(prev, o).applyQuaternion(qi);
@@ -198,7 +199,7 @@ export class BangleSim {
       // Coulomb friction (metal on skin, μ ≈ 0.45) from the weight pressing
       // on the wrist: on a gently sloping arm the bangle stays put, on a
       // steep one it slides, and once sliding it slows against the skin.
-      const g = this._g.copy(DOWN).applyQuaternion(qi);
+      const g = this._g.copy(gravity).applyQuaternion(qi);
       const grip = 0.45 * Math.max(0, g.dot(nrm)) * GRAVITY * STEP * STEP;
       v.z = Math.abs(v.z) <= grip ? 0 : v.z - Math.sign(v.z) * grip;
       L.z = clamp(PL.z + v.z, this.zMin, this.zMax);
@@ -281,12 +282,45 @@ export class HandAnchor extends Anchor {
     this.sign = 0;
     this.flips = 0;
     this.ppm = 0;
+    this.lastPt = null;
+  }
+
+  /**
+   * Which detected hand to dress. The camera frame is cropped to fill the
+   * screen (a lot, on a portrait phone), so a hand can be tracked where the
+   * user cannot see it. Prefer hands on screen, then the one nearest where
+   * the piece already is (or the middle). Returns -1 if none is on screen.
+   */
+  _pick(res, map) {
+    const hands = res.landmarks || [];
+    const { from, to, at } = this.cfg;
+    const ref = this.lastPt || [map.W / 2, map.H / 2];
+    let best = -1;
+    let bestScore = Infinity;
+    for (let i = 0; i < hands.length; i++) {
+      const h = hands[i];
+      if (!h || h.length < 21 || !res.worldLandmarks?.[i]) continue;
+      const a = map.point(h[from]);
+      const b = map.point(h[to]);
+      const x = a[0] + (b[0] - a[0]) * at;
+      const y = a[1] + (b[1] - a[1]) * at;
+      if (x < 0 || x > map.W || y < 0 || y > map.H) continue;
+      const score = Math.hypot(x - ref[0], y - ref[1]);
+      if (score < bestScore) {
+        bestScore = score;
+        best = i;
+        this._pt = [x, y];
+      }
+    }
+    return best;
   }
 
   apply(res, map, t) {
-    const lms = res.landmarks?.[0];
-    const wl = res.worldLandmarks?.[0];
-    if (!lms || !wl || lms.length < 21) return false;
+    const hand = this._pick(res, map);
+    if (hand < 0) return false;
+    this.lastPt = this._pt;
+    const lms = res.landmarks[hand];
+    const wl = res.worldLandmarks[hand];
     const S = this.pts;
     const W = this.wpts;
     for (let i = 0; i < 21; i++) {
@@ -311,7 +345,7 @@ export class HandAnchor extends Anchor {
     let curl = 0;
     for (const [m, tip] of FINGERS) curl += _t.subVectors(W[tip], W[m]).dot(n);
     curl /= FINGERS.length;
-    const label = (res.handedness?.[0]?.[0] ?? res.handednesses?.[0]?.[0])?.categoryName;
+    const label = (res.handedness?.[hand]?.[0] ?? res.handednesses?.[hand]?.[0])?.categoryName;
     let sign = label === 'Right' ? -1 : label === 'Left' ? 1 : this.sign || 1;
     if (Math.abs(curl) > 12) sign = curl > 0 ? -1 : 1;
     // Flipping would spin the piece half a turn, so it must persist first.

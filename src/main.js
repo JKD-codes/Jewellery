@@ -2,6 +2,7 @@ import './styles.css';
 import { BRAND, CATEGORIES, PRODUCTS, formatPrice, whatsappLink } from './config.js';
 import { METALS } from './three/materials.js';
 import { ProductScene, ViewManager, Viewer, renderThumbnails } from './three/stage.js';
+import { requestMotionAccess } from './tryon/gravity.js';
 
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -39,22 +40,34 @@ const hero = $('.hero');
 const onScroll = () => {
   const solid = window.scrollY > hero.offsetHeight - 90;
   nav.classList.toggle('is-solid', solid);
+  // Over the hero the bar is clear at the top, frosted once the page moves
+  // (on phones the hero is tall and its text would run under the logo).
+  nav.classList.toggle('is-scrolled', !solid && window.scrollY > 8);
 };
 window.addEventListener('scroll', onScroll, { passive: true });
 onScroll();
 
 const toggle = $('[data-menu-toggle]');
-toggle.addEventListener('click', () => {
-  const open = !nav.classList.contains('is-open');
+const setMenu = (open) => {
   nav.classList.toggle('is-open', open);
   toggle.setAttribute('aria-expanded', String(open));
+  toggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+};
+toggle.addEventListener('click', () => setMenu(!nav.classList.contains('is-open')));
+// Any choice in the menu (links and the try-on button) closes it, as does a
+// tap elsewhere or Escape.
+$('[data-menu]').addEventListener('click', (e) => {
+  if (e.target.closest('a, button')) setMenu(false);
 });
-$$('[data-menu] a').forEach((a) =>
-  a.addEventListener('click', () => {
-    nav.classList.remove('is-open');
-    toggle.setAttribute('aria-expanded', 'false');
-  }),
-);
+document.addEventListener('click', (e) => {
+  if (nav.classList.contains('is-open') && !nav.contains(e.target)) setMenu(false);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && nav.classList.contains('is-open')) {
+    setMenu(false);
+    toggle.focus();
+  }
+});
 
 /* ─────────────────────────────────────────── cards */
 
@@ -196,6 +209,8 @@ let studioPromise = null;
 let thumbs = null;
 
 function openTryOn(id) {
+  // Must run inside the tap (iOS asks before sharing the phone's tilt).
+  requestMotionAccess();
   if (modal.open) modal.close();
   studioPromise ??= import('./tryon/studio.js').then(({ TryOnStudio }) => {
     const studio = new TryOnStudio($('[data-studio]'), PRODUCTS);

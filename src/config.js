@@ -121,7 +121,7 @@ export const PRODUCTS = [
     description:
       'A pear-cut ruby inside a halo of diamonds, hung from a fine cable chain. Sized to sit just below the collarbone.',
     specs: [
-      ['Centre stone', 'Pear ruby · approx. 7.6 × 5.5 mm'],
+      ['Centre stone', 'Pear ruby · approx. 8.0 × 5.7 mm'],
       ['Halo', 'Round brilliant diamonds'],
       ['Chain', '45 cm cable chain'],
     ],

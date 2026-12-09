@@ -17,7 +17,9 @@ const CLASSES = { face: FaceLandmarker, hand: HandLandmarker, pose: PoseLandmark
 
 const EXTRA = {
   face: { numFaces: 1, minFaceDetectionConfidence: 0.5, minTrackingConfidence: 0.5 },
-  hand: { numHands: 1, minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5 },
+  // Two, so the piece can stay on the hand being shown: on a portrait phone
+  // the camera sees well past the screen's edges (see HandAnchor._pick).
+  hand: { numHands: 2, minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5 },
   pose: { numPoses: 1, minPoseDetectionConfidence: 0.5, minTrackingConfidence: 0.5 },
 };
 

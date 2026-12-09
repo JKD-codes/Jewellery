@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { gravity } from './gravity.js';
 
 /**
  * One Euro filter (Casiez et al. 2012): smooths jitter when still, but
@@ -55,7 +56,8 @@ export class OneEuroVec {
 /* ------------------------------------------------------------------ physics
  *
  * Simulation space is millimetres in the try-on scene's axes (x right, y up,
- * z toward the viewer), so gravity points down the screen. Everything is
+ * z toward the viewer). Gravity points along `gravity` (gravity.js): down the
+ * screen, or true down when a phone's tilt sensor says otherwise. Everything is
  * driven by where the body actually is each frame: the simulated piece has
  * real mass and inertia and simply reacts to its mount moving. Nothing
  * differentiates noisy tracking data, so a still body gives a still piece
@@ -126,11 +128,11 @@ export class Swing {
 
   /** Swing angle (rad) between the piece and straight down. */
   get angle() {
-    return Math.acos(Math.max(-1, Math.min(1, -this.dir.y)));
+    return Math.acos(Math.max(-1, Math.min(1, this.dir.dot(gravity))));
   }
 
   _start(pivot, rest, normal) {
-    this.dir.set(0, -1, 0);
+    this.dir.copy(gravity);
     if (normal) this.dir.addScaledVector(normal, -this.dir.dot(normal));
     if (this.dir.lengthSq() < 1e-6) this.dir.copy(rest);
     this.dir.normalize();
@@ -184,7 +186,7 @@ export class Swing {
       _v.subVectors(this.bob, this.prev).multiplyScalar(keep);
       this.prev.copy(this.bob);
       this.bob.add(_v);
-      this.bob.y -= drop;
+      this.bob.addScaledVector(gravity, drop);
       // Rigid rod, optional plane, swing limit.
       this.dir.subVectors(this.bob, mount);
       if (normal) this.dir.addScaledVector(normal, -this.dir.dot(normal));
