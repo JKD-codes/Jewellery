@@ -47,7 +47,7 @@ The camera only works on `https://` pages and on `localhost`. Opening the dev se
 
 When the try-on opens, the browser asks for the camera. On iPhone, Safari also asks for **motion and orientation**. Allowing it lets earrings and pendants hang with true gravity when the phone is tilted. Without it they hang toward the bottom of the screen, which is right when the phone is held upright.
 
-Things to check on the phone: rings on the back of the hand, the kada with the forearm raised and lowered (it should slide), jhumkas while turning the head, the necklace with shoulders in view, the size slider, and saving a photo.
+Things to check on the phone: rings on the back of the hand, the kada with the forearm raised and lowered (it should slide) and with the wrist bent, jhumkas and studs while turning the head (only the ear you can see should show its earring), the necklace with shoulders in view, the size slider, and saving a photo. To move the earrings onto your own lobes, drag one; the position is remembered, and a double tap resets it.
 
 ## Build
 
@@ -68,5 +68,7 @@ npm run preview   # serve dist/ locally to check it
 | `src/tryon/studio.js` | The try-on screen. Each camera frame is copied once. The tracker reads that copy and the same copy is drawn behind the jewellery, so the piece never lags behind the picture. |
 | `src/tryon/trackers.js` | Loads MediaPipe's face, hand or pose tracker on demand (GPU, falling back to CPU). |
 | `src/tryon/anchors.js` | Turns tracked landmarks into a position, rotation and true-to-life scale for each piece, with invisible stand-ins for the head, neck, finger and wrist so jewellery passes behind them. |
+| `src/tryon/forearm.js` | Finds which way the forearm runs from the picture itself (the hand tracker only sees the hand), so a kada stays on the arm when the wrist bends. |
+| `src/tryon/glints.js` | The small star-shaped flashes on diamonds in the try-on, which brighten as a stone turns toward the camera. |
 | `src/tryon/filters.js` | Smoothing for the tracking, and the physics: pendulums for jhumkas and pendants (the bell, the clapper inside it and each rim pearl swing on their own), and a sliding, friction-held kada. |
 | `src/tryon/gravity.js` | Which way is down: the bottom of the screen, or true gravity from the phone's tilt sensor when it has one. |

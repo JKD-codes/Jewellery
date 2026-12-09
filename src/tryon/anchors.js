@@ -3,6 +3,7 @@ import { buildJewel } from '../three/jewellery.js';
 import { createOccluderMaterial, getShadowTexture } from '../three/materials.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FACE_TRIS, FACE_VERTS } from './face-mesh.js';
+import { ForearmFinder } from './forearm.js';
 import { GRAVITY, JhumkaSway, OneEuro, OneEuroVec, PivotSmoother, STEP, Swing } from './filters.js';
 import { Glints } from './glints.js';
 import { gravity } from './gravity.js';
@@ -267,6 +268,11 @@ export class HandAnchor extends Anchor {
     this.pts = Array.from({ length: 21 }, v3);
     this.wpts = Array.from({ length: 21 }, v3);
     this.sim = this.cfg.slide ? new BangleSim(this.cfg) : null;
+    // A bangle sits on the forearm, which the hand tracker does not see.
+    this.finder = this.sim ? new ForearmFinder() : null;
+    this.bendFilter = new OneEuro(1.2, 0.6);
+    this.shiftFilter = new OneEuroVec(2, 1.2, 0.3);
+    this.lastY = v3();
     this.reset();
   }
 
@@ -279,6 +285,39 @@ export class HandAnchor extends Anchor {
     this.flips = 0;
     this.ppm = 0;
     this.lastPt = null;
+    this.bend = 0;
+    this.bendT = undefined;
+    this.bendFilter.reset();
+    this.shift = [0, 0];
+    this.shiftFilter.reset();
+    this.lastY.set(0, 0, 0);
+  }
+
+  /**
+   * How far the forearm turns away from the hand's line in the picture
+   * (radians): the wrist may be bent. Also where the middle of the arm is
+   * (this.shift). Held, and eased back, while the picture cannot tell.
+   */
+  _bend(lms, map, pic, ppm, t) {
+    const pw = pic.w;
+    const ph = pic.h;
+    const r = this.finder.find(
+      pic.el,
+      pw,
+      ph,
+      [lms[0].x * pw, lms[0].y * ph],
+      [lms[9].x * pw, lms[9].y * ph],
+      (ppm * pw) / map.dw,
+    );
+    const dt = this.bendT === undefined ? 0 : Math.max(0, t - this.bendT);
+    this.bendT = t;
+    const fade = Math.exp(-1.5 * dt);
+    const target = r ? r.angle : this.bend * fade;
+    this.bend = this.bendFilter.filter(target, t);
+    const sh = r ? r.shift.map((v) => clamp(v, -15, 15)) : this.shift.map((v) => v * fade);
+    this.shift = this.shiftFilter.filter(sh, t);
+    this.debug = { bend: Math.round((this.bend * 180) / Math.PI), seen: r ? +r.score.toFixed(2) : null };
+    return this.bend;
   }
 
   /**
@@ -311,7 +350,7 @@ export class HandAnchor extends Anchor {
     return best;
   }
 
-  apply(res, map, t) {
+  apply(res, map, t, pic) {
     const hand = this._pick(res, map);
     if (hand < 0) return false;
     this.lastPt = this._pt;
@@ -344,16 +383,32 @@ export class HandAnchor extends Anchor {
     const label = (res.handedness?.[hand]?.[0] ?? res.handednesses?.[hand]?.[0])?.categoryName;
     let sign = label === 'Right' ? -1 : label === 'Left' ? 1 : this.sign || 1;
     if (Math.abs(curl) > 12) sign = curl > 0 ? -1 : 1;
-    // Flipping would spin the piece half a turn, so it must persist first.
-    if (!this.sign) this.sign = sign;
+    if (this.sim && this.sign) {
+      // A kada is round, so which side is the back of the hand does not
+      // matter; only that the frame never flips, which would spin the
+      // stand-in for the wrist. Stay on the side it was.
+      this.sign = map.dir(n.x, n.y, n.z, _d).dot(this.lastY) < 0 ? -1 : 1;
+    } else if (!this.sign) this.sign = sign;
     else if (sign !== this.sign) {
+      // Flipping turns a ring half a turn, so it must persist first.
       if (++this.flips >= 4) {
         this.sign = sign;
         this.flips = 0;
+        // Turn the smoothed direction over with it, or on its way across
+        // it would pass through nothing and the ring would spin.
+        for (let i = 3; i < 6; i++) this.axes.f[i].negate();
       }
     } else this.flips = 0;
 
     const along = _t.subVectors(W[this.cfg.to], W[this.cfg.from]).normalize();
+    if (this.finder && pic) {
+      // Lay the bangle along the forearm: turn the hand's line, in the
+      // picture's plane, by the bend the picture shows.
+      const b = this._bend(lms, map, pic, ppm, t);
+      const co = Math.cos(b);
+      const si = Math.sin(b);
+      along.set(along.x * co - along.y * si, along.x * si + along.y * co, along.z).normalize();
+    }
     const a = map.dir(along.x, along.y, along.z, _a);
     const d = map.dir(n.x * this.sign, n.y * this.sign, n.z * this.sign, _d);
     const f = this.axes.filter([a.x, a.y, a.z, d.x, d.y, d.z], t);
@@ -362,9 +417,15 @@ export class HandAnchor extends Anchor {
     const yAxis = _c.set(f[3], f[4], f[5]);
     yAxis.addScaledVector(zAxis, -yAxis.dot(zAxis)).normalize();
     const xAxis = _p.crossVectors(yAxis, zAxis);
+    this.lastY.copy(yAxis);
     this.holder.quaternion.setFromRotationMatrix(_m.makeBasis(xAxis, yAxis, zAxis));
 
     const c = _r.lerpVectors(S[this.cfg.from], S[this.cfg.to], this.cfg.at);
+    if (this.finder && pic) {
+      // Centred on the arm, not on the tracker's wrist point.
+      c.x += (map.mirror ? -this.shift[0] : this.shift[0]) * ppm;
+      c.y -= this.shift[1] * ppm;
+    }
     const fc = this.pos.filter([c.x, c.y, c.z], t);
     this.holder.position.set(fc[0], fc[1], fc[2]);
     this.holder.scale.setScalar(ppm * this.studio.userScale);
@@ -668,12 +729,22 @@ export class FaceAnchor extends Anchor {
 
 /* -------------------------------------------------------------- necklace */
 
+/*
+ * In the torso's frame (mm): origin midway between the shoulder joints
+ * (where the pose tracker puts its shoulder points), x across, y up the
+ * body, z forward. The joints sit well below the base of the neck, by how
+ * much varies from person to person, so the base of the neck is found from
+ * the mouth instead: a fairly constant distance above it.
+ */
 const NECK = {
   shoulders: 345, // mm between the shoulder landmarks
-  halfWidth: 58, // chain meets the neck this far either side (mm)
-  top: 55, // ... this high above the shoulder joints (the base of the neck), at most
-  drop: 64, // lowest point below the shoulder line (an ~18-20 in chain)
-  bulge: 26, // chain rests forward on the collarbones/chest
+  notch: 125, // mouth to the base of the front of the neck, head level
+  notchMax: 75, // ... which is at most this far above the shoulder joints
+  halfWidth: 55, // chain meets the neck this far either side
+  sides: 35, // ... this far above the base of the neck
+  drop: 62, // lowest point of the chain below the base of the neck (an 18 in chain)
+  depth: [20, 75], // forward of the shoulder joints: at the neck's sides, on the chest
+  neck: { radius: [50, 45], z: 10 }, // the neck, for hiding the chain behind it
 };
 
 export class PoseAnchor extends Anchor {
@@ -688,9 +759,10 @@ export class PoseAnchor extends Anchor {
     this.body = new THREE.Group();
     this.group.add(this.body);
     const neck = this.occluder(new THREE.CylinderGeometry(1, 1, 1, 40, 1, false));
-    neck.scale.set(47, 170, 40);
-    neck.position.set(0, 8 + 85, -6);
+    neck.scale.set(NECK.neck.radius[0], 170, NECK.neck.radius[1]);
+    neck.position.set(0, 85, NECK.neck.z);
     this.body.add(neck);
+    this.neck = neck;
 
     // Soft contact shadow where the pendant lies on the skin.
     const pendant = this.jewel.parts.pendant;
@@ -794,20 +866,24 @@ export class PoseAnchor extends Anchor {
     const Zw = _b.copy(Z);
     const rest = _c.copy(Up).negate();
 
+    // The base of the front of the neck, and where the chain meets the neck.
+    const base = clamp(st.mouthAbove / ppm - NECK.notch, 0, NECK.notchMax);
+    const hTop = base + NECK.sides;
+    this.neck.position.y = base - 15 + 85;
     // Chain: the lowest point drifts toward real "down" (lean, sway).
-    const hTop = Math.min(NECK.top, (0.36 * st.mouthAbove) / ppm);
     this.body.localToWorld(_p.set(0, hTop, 0)).divideScalar(ppm);
     const dc = this.chainSwing.step(dt, _p, rest, Zw);
     const Rx = NECK.halfWidth;
-    const Ry = hTop + NECK.drop * us;
-    const bulge = NECK.bulge * us;
+    const Ry = NECK.sides + NECK.drop * us;
+    const [z0, z1] = NECK.depth;
     const shift = Ry * dc.dot(Xw) * 0.6;
     const body = this.body;
     this.jewel.setCurve(
       (a, out) => {
         const th = (a * Math.PI) / 2;
         const k = Math.cos(th);
-        return body.localToWorld(out.set(Rx * Math.sin(th) + shift * k * k, hTop - Ry * k, bulge * k));
+        // Round the neck at the sides, then forward over the collarbones.
+        return body.localToWorld(out.set(Rx * Math.sin(th) + shift * k * k, hTop - Ry * k, z0 + (z1 - z0) * k));
       },
       ppm * us,
       Zw,

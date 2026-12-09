@@ -531,6 +531,7 @@ export class TryOnStudio {
     if (src) {
       this.map.update(this._w, this._h, src.w, src.h, src.fit, src.mirror);
       let res = null;
+      let pic = null; // the picture the tracker looked at
       try {
         if (this.mode === 'camera') {
           if (this._newVideoFrame(src.el)) {
@@ -538,6 +539,7 @@ export class TryOnStudio {
             this._setBackground(frame, src.w, src.h);
             this._estimateLight(frame, now);
             if (anchor && this.tracker?.mode === 'VIDEO') res = this.tracker.detectVideo(frame, now);
+            pic = { el: frame, w: frame.width, h: frame.height };
           }
         } else {
           if (this.bgTex?.image !== src.el) {
@@ -548,6 +550,7 @@ export class TryOnStudio {
             this.photoDirty = false;
             anchor.reset();
             res = this.tracker.detectImage(src.el);
+            pic = { el: src.el, w: src.w, h: src.h };
             this.photoFound = false;
           }
         }
@@ -560,7 +563,7 @@ export class TryOnStudio {
         // Re-acquired after losing track: start smoothing/physics afresh so
         // nothing snaps or swings from the jump.
         if (this.mode === 'camera' && !this._tracking()) anchor.reset();
-        const found = anchor.apply(res, this.map, now / 1000);
+        const found = anchor.apply(res, this.map, now / 1000, pic);
         if (found) {
           this.lastSeen = now;
           this.misses = 0;

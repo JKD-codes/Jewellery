@@ -17,6 +17,11 @@ export class OneEuro {
     this.dx = 0;
     this.t = null;
   }
+  /** The value changed sign on purpose: follow it at once. */
+  negate() {
+    if (this.x !== null) this.x = -this.x;
+    this.dx = -this.dx;
+  }
   static alpha(dt, cutoff) {
     const tau = 1 / (2 * Math.PI * cutoff);
     return 1 / (1 + tau / dt);
