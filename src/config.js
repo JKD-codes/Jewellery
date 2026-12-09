@@ -5,7 +5,7 @@
  */
 
 export const BRAND = {
-  name: 'Aurelle',
+  name: 'Sitara',
   tagline: 'Fine Jewellery',
   // Digits only, with country code (used for WhatsApp enquiries).
   whatsapp: '910000000000',

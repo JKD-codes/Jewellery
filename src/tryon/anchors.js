@@ -398,12 +398,16 @@ const EAR = {
   // Piercing, on the front of each lobe (x per side). Checked against
   // photos of real ears and pierced lobes from the front to three-quarters.
   lobe: [7.65, -2.45, -4.25],
+  // A drop hangs from the bottom of the hole, pulled down by its weight; a
+  // stud sits on the piercing in the middle of the lobe, a little higher
+  // and further back.
+  stud: [0, 0.4, -0.2],
   // Beyond the face mesh: the back of the head and the neck.
   skull: { centre: [0, 1.5, -4.2], radii: [7.0, 10.5, 9.8] },
   neck: { centre: [0, -13, -4.6], radius: 5.2, length: 19 },
 };
 const _P = v3();
-const ADJUST_KEY = 'aurelle.earAdjust';
+const ADJUST_KEY = 'sitara.earAdjust';
 const ADJUST_MAX = 1.6; // cm either way
 
 function loadAdjust() {
@@ -559,9 +563,10 @@ export class FaceAnchor extends Anchor {
     }
     pos.needsUpdate = true;
 
-    const lx = EAR.lobe[0] + this.adjust.x;
-    const ly = EAR.lobe[1] + this.adjust.y;
-    const lz = EAR.lobe[2] + this.adjust.z;
+    const seat = this.isStud ? EAR.stud : [0, 0, 0];
+    const lx = EAR.lobe[0] + seat[0] + this.adjust.x;
+    const ly = EAR.lobe[1] + seat[1] + this.adjust.y;
+    const lz = EAR.lobe[2] + seat[2] + this.adjust.z;
     const e = this.R.elements;
     for (const s of this.sides) {
       // Each earring hangs from its own lobe, at the scale of its own depth.
@@ -602,9 +607,9 @@ export class FaceAnchor extends Anchor {
     let bestD = Infinity;
     for (const s of this.sides) {
       if (!s.shown) continue;
-      // The piece hangs below its piercing: aim at its middle.
+      // A drop hangs below its piercing: aim at its middle. A stud is on it.
       const sx = s.holder.position.x + this.map.W / 2;
-      const sy = this.map.H / 2 - s.holder.position.y + 8 * s.ppm;
+      const sy = this.map.H / 2 - s.holder.position.y + (this.isStud ? 0 : 8) * s.ppm;
       const d = Math.hypot(x - sx, y - sy);
       if (d < Math.max(48, 22 * s.ppm) && d < bestD) {
         best = s;

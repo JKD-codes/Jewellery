@@ -1,10 +1,10 @@
-# Aurelle: jewellery showcase with live try-on
+# Sitara: jewellery showcase with live try-on
 
 A one-page jewellery site. Every piece is modelled in real-time 3D: visitors can turn it in their hand, change the metal, and try it on live with their camera. Rings and kadas track the hand, earrings the face, and necklaces the shoulders. Hanging parts (jhumkas, pendants, a loose kada) move with real physics.
 
 Everything runs in the browser, on the visitor's device. The camera feed is never uploaded. Built with Vite, Three.js and MediaPipe. Every tool used is free.
 
-"Aurelle", the products, prices and contact details are placeholders. Replace them in `src/config.js`.
+"Sitara", the products, prices and contact details are placeholders. Replace them in `src/config.js`.
 
 ## Run it locally
 
