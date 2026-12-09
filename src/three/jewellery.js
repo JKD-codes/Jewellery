@@ -339,9 +339,13 @@ function jhumkaPiece(j) {
   bezel.translate(0, 0, 0.35);
   j.mesh(bezel, metal, flower);
 
-  /* Everything below the stud swings. */
+  /* Everything below the stud swings from a hinge just under the flower. */
+  const hinge = new THREE.Group();
+  hinge.position.y = -3.4;
+  piece.add(hinge);
   const drop = new THREE.Group();
-  piece.add(drop);
+  drop.position.y = 3.4;
+  hinge.add(drop);
   const link1 = new THREE.TorusGeometry(0.95, 0.28, 10, 28);
   link1.translate(0, -4.3, -0.1);
   j.mesh(link1, metal, drop);
@@ -418,26 +422,54 @@ function jhumkaPiece(j) {
   j.mesh(rim, metal, bell);
   const pearls = [];
   const rings = [];
+  const hooks = [];
   const N = 16;
+  const PEARL_DROP = 1.7;
+  const pearlSize = new THREE.Vector3(1.3, 1.4, 1.3);
   for (let k = 0; k < N; k++) {
     const a = (k / N) * Math.PI * 2;
     const rr = Rr + 0.45;
-    pearls.push(compose(_p.set(Math.cos(a) * rr, rimY - 3.55, Math.sin(a) * rr), _q.identity(), _s.set(1.3, 1.4, 1.3)));
+    const hook = new THREE.Vector3(Math.cos(a) * rr, rimY - 1.85, Math.sin(a) * rr);
+    hooks.push(hook);
+    pearls.push(compose(_p.set(hook.x, hook.y - PEARL_DROP, hook.z), _q.identity(), pearlSize));
     _q.setFromAxisAngle(Y, -a + Math.PI / 2);
-    rings.push(compose(_p.set(Math.cos(a) * rr, rimY - 1.85, Math.sin(a) * rr), _q, uniform(1)));
+    rings.push(compose(hook, _q, uniform(1)));
   }
-  j.instanced(sphere(), pearl, pearls, bell);
+  const pearlMesh = j.instanced(sphere(), pearl, pearls, bell);
+  pearlMesh.frustumCulled = false;
   j.instanced(new THREE.TorusGeometry(0.52, 0.15, 8, 20), metal, rings, bell, true);
+  const NEG_Y = new THREE.Vector3(0, -1, 0);
+  const hangQ = new THREE.Quaternion();
+  const hangP = new THREE.Vector3();
+  const hangM = new THREE.Matrix4();
+  /** Point every rim pearl along `dir` (unit, in bell space) from its jump ring. */
+  const hangPearls = (dir) => {
+    hangQ.setFromUnitVectors(NEG_Y, dir);
+    for (let k = 0; k < N; k++) {
+      hangP.copy(hooks[k]).addScaledVector(dir, PEARL_DROP);
+      pearlMesh.setMatrixAt(k, hangM.compose(hangP, hangQ, pearlSize));
+    }
+    pearlMesh.instanceMatrix.needsUpdate = true;
+  };
 
-  // Central clapper: a drop pearl on a wire.
+  // Central clapper: a drop pearl on a wire, free to swing inside the bell.
+  const clap = new THREE.Group();
+  clap.position.y = top - 0.5;
+  bell.add(clap);
   const wire = new THREE.CylinderGeometry(0.18, 0.18, Hd - 1.5, 8);
-  wire.translate(0, top - (Hd - 1.5) / 2 - 0.5, 0);
-  j.mesh(wire, metal, bell);
-  const clapper = j.mesh(sphere(), pearl, bell, false);
+  wire.translate(0, -(Hd - 1.5) / 2, 0);
+  j.mesh(wire, metal, clap);
+  const clapper = j.mesh(sphere(), pearl, clap, false);
   clapper.scale.set(2.2, 2.55, 2.2);
-  clapper.position.y = rimY - 1.6;
+  clapper.position.y = rimY - 1.6 - clap.position.y;
 
-  piece.userData.drop = drop;
+  Object.assign(piece.userData, {
+    drop: hinge,
+    bell,
+    clapper: clap,
+    hangPearls,
+    pearlPivot: new THREE.Vector3(0, rimY - 1.85, 0),
+  });
   piece.scale.setScalar(1.2); // ~3.4 cm long
   return piece;
 }
@@ -446,7 +478,8 @@ function buildJhumka(j, { single }) {
   if (single) {
     const p = jhumkaPiece(j);
     j.root.add(p);
-    j.parts.drop = p.userData.drop;
+    const { drop, bell, clapper, hangPearls, pearlPivot } = p.userData;
+    Object.assign(j.parts, { drop, bell, clapper, hangPearls, pearlPivot });
     j.radius = 19;
     return;
   }

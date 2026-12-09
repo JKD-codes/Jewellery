@@ -70,11 +70,29 @@ export class TryOnStudio {
       status: q('[data-status]'),
     };
 
+    // Transparent where there is no picture (photo letterbox, camera starting).
     this.renderer = createRenderer(this.el.canvas);
     this.scene = new THREE.Scene();
     addStudioLights(this.scene, 'room');
-    this.camera = new THREE.PerspectiveCamera(20, 1, 1, 10000);
+    // Orthographic, so a landmark at pixel (x, y) and any depth lands on (x, y).
+    this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 10000, 30000);
+    this.camera.position.set(0, 0, 20000);
     this.map = new FrameMap();
+
+    // The camera frame (or photo) is drawn in the same WebGL canvas as the
+    // jewellery. Each video frame is copied once, the tracker runs on that
+    // copy and the same copy is displayed, so the jewellery can never lag
+    // behind or run ahead of the picture.
+    this.frame = document.createElement('canvas');
+    this.frameCtx = this.frame.getContext('2d', { alpha: false });
+    this.bgMat = new THREE.MeshBasicMaterial({ toneMapped: false, depthTest: false, depthWrite: false, side: THREE.DoubleSide });
+    this.bg = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.bgMat);
+    this.bg.renderOrder = -100;
+    this.bg.frustumCulled = false;
+    this.bg.visible = false;
+    this.scene.add(this.bg);
+    this.exposure = 1;
+    this.exposureTarget = 1;
     this.mode = 'camera';
     this.userScale = 1;
     this.isOpen = false;
@@ -255,6 +273,7 @@ export class TryOnStudio {
     this._error(null);
     this.el.photo.hidden = true;
     this.el.video.hidden = false;
+    this._clearBackground();
     this.anchor?.reset();
     if (this.tracker) await this.tracker.setMode('VIDEO');
     if (this.stream) return;
@@ -275,6 +294,7 @@ export class TryOnStudio {
       this.stream = stream;
       this.el.video.srcObject = stream;
       await this.el.video.play().catch(() => {});
+      this._watchFrames();
       this._loader(null);
       this.hintSince = performance.now();
     } catch (err) {
@@ -302,6 +322,7 @@ export class TryOnStudio {
     }
     img.hidden = false;
     this.el.video.hidden = true;
+    this._clearBackground();
     this._loader(null);
     this.anchor?.reset();
     if (this.tracker) await this.tracker.setMode('IMAGE');
@@ -312,8 +333,110 @@ export class TryOnStudio {
   _stopCamera() {
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null;
-    this.el.video.srcObject = null;
+    const v = this.el.video;
+    if (this.vfc && v.cancelVideoFrameCallback) v.cancelVideoFrameCallback(this.vfc);
+    this.vfc = 0;
+    v.srcObject = null;
     this.lastVideoTime = -1;
+    this.frameReady = false;
+  }
+
+  /** Flags each new camera frame (requestVideoFrameCallback where supported). */
+  _watchFrames() {
+    const v = this.el.video;
+    this.lastVfcAt = performance.now();
+    if (!v.requestVideoFrameCallback || this.vfc) return;
+    const cb = () => {
+      this.frameReady = true;
+      this.lastVfcAt = performance.now();
+      this.vfc = this.stream ? v.requestVideoFrameCallback(cb) : 0;
+    };
+    this.vfc = v.requestVideoFrameCallback(cb);
+  }
+
+  _newVideoFrame(v) {
+    // Some browsers stop frame callbacks for a covered <video>: fall back
+    // to watching the playback clock.
+    if (this.vfc && performance.now() - this.lastVfcAt < 300) {
+      const fresh = this.frameReady;
+      this.frameReady = false;
+      return fresh;
+    }
+    if (v.currentTime === this.lastVideoTime) return false;
+    this.lastVideoTime = v.currentTime;
+    return true;
+  }
+
+  _grabFrame(v) {
+    const w = v.videoWidth;
+    const h = v.videoHeight;
+    if (this.frame.width !== w || this.frame.height !== h) {
+      this.frame.width = w;
+      this.frame.height = h;
+    }
+    this.frameCtx.drawImage(v, 0, 0, w, h);
+    return this.frame;
+  }
+
+  _clearBackground() {
+    this.bgTex?.dispose();
+    this.bgTex = null;
+    this.bgMat.map = null;
+    this.bgMat.needsUpdate = true;
+    this.bg.visible = false;
+  }
+
+  /** Shows `source` (the frame copy or the photo) behind the jewellery. */
+  _setBackground(source, w, h) {
+    if (!this.bgTex || this.bgTex.image !== source || this.bgW !== w || this.bgH !== h) {
+      this.bgTex?.dispose();
+      const tex = new THREE.Texture(source);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.generateMipmaps = false;
+      this.bgTex = tex;
+      this.bgW = w;
+      this.bgH = h;
+      this.bgMat.map = tex;
+      this.bgMat.needsUpdate = true;
+    }
+    this.bgTex.needsUpdate = true;
+  }
+
+  _placeBackground(src) {
+    const m = this.map;
+    this.bg.visible = !!this.bgTex;
+    this.bg.position.set(m.ox + m.dw / 2 - m.W / 2, m.H / 2 - (m.oy + m.dh / 2), 0);
+    this.bg.scale.set(src.mirror ? -m.dw : m.dw, m.dh, 1);
+  }
+
+  /**
+   * Matches the jewellery's exposure to the room: polished metal in a dim
+   * room should not glow as if under shop lights.
+   */
+  _estimateLight(source, now, force) {
+    if (!force && now - (this.lightAt || 0) < 500) return;
+    this.lightAt = now;
+    if (!this.lightCtx) {
+      const c = document.createElement('canvas');
+      c.width = 16;
+      c.height = 12;
+      this.lightCtx = c.getContext('2d');
+    }
+    try {
+      this.lightCtx.drawImage(source, 0, 0, 16, 12);
+      const d = this.lightCtx.getImageData(0, 0, 16, 12).data;
+      let y = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        y += 0.2126 * (d[i] / 255) ** 2.2 + 0.7152 * (d[i + 1] / 255) ** 2.2 + 0.0722 * (d[i + 2] / 255) ** 2.2;
+      }
+      y /= d.length / 4;
+      this.exposureTarget = Math.min(1.2, Math.max(0.72, (y / 0.16) ** 0.3));
+      if (force) this.exposure = this.exposureTarget;
+    } catch {
+      /* tainted or not ready */
+    }
   }
 
   /* ----------------------------------------------------------------- loop */
@@ -339,18 +462,13 @@ export class TryOnStudio {
       this._pr = pr;
       this.renderer.setPixelRatio(pr);
       this.renderer.setSize(w, h, false);
-      const d = h / 2 / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-      this.camera.aspect = w / h;
-      this.camera.position.set(0, 0, d);
-      this.camera.near = d * 0.05;
-      this.camera.far = d * 4;
-      this.camera.lookAt(0, 0, 0);
+      Object.assign(this.camera, { left: -w / 2, right: w / 2, top: h / 2, bottom: -h / 2 });
       this.camera.updateProjectionMatrix();
       this.photoDirty = true;
     }
   }
 
-  _loop(nowMs) {
+  _loop() {
     if (!this.isOpen) return;
     this.raf = requestAnimationFrame(this._loop);
     const now = performance.now();
@@ -360,24 +478,33 @@ export class TryOnStudio {
 
     const src = this._source();
     const anchor = this.anchor;
-    if (src && anchor) {
+    if (src) {
       this.map.update(this._w, this._h, src.w, src.h, src.fit, src.mirror);
       let res = null;
       try {
-        if (this.tracker && this.mode === 'camera' && this.tracker.mode === 'VIDEO') {
-          if (src.el.currentTime !== this.lastVideoTime) {
-            this.lastVideoTime = src.el.currentTime;
-            res = this.tracker.detectVideo(src.el, now);
+        if (this.mode === 'camera') {
+          if (this._newVideoFrame(src.el)) {
+            const frame = this._grabFrame(src.el);
+            this._setBackground(frame, src.w, src.h);
+            this._estimateLight(frame, now);
+            if (anchor && this.tracker?.mode === 'VIDEO') res = this.tracker.detectVideo(frame, now);
           }
-        } else if (this.tracker && this.mode === 'photo' && this.tracker.mode === 'IMAGE' && this.photoDirty) {
-          this.photoDirty = false;
-          anchor.reset();
-          res = this.tracker.detectImage(src.el);
-          this.photoFound = false;
+        } else {
+          if (this.bgTex?.image !== src.el) {
+            this._setBackground(src.el, src.w, src.h);
+            this._estimateLight(src.el, now, true);
+          }
+          if (anchor && this.tracker?.mode === 'IMAGE' && this.photoDirty) {
+            this.photoDirty = false;
+            anchor.reset();
+            res = this.tracker.detectImage(src.el);
+            this.photoFound = false;
+          }
         }
       } catch (err) {
         console.error('[try-on] detection failed', err);
       }
+      this._placeBackground(src);
       if (res) {
         this.lastResult = res;
         // Re-acquired after losing track: start smoothing/physics afresh so
@@ -406,10 +533,13 @@ export class TryOnStudio {
     if (ready && !visible && !showHint && this.el.loader.hidden) this._status(LOOKING[this.spec.tryOn]);
     else if (ready) this._status(null);
 
+    if (!src) this.bg.visible = false;
+    this.exposure += (this.exposureTarget - this.exposure) * (1 - Math.exp(-dt * 2.5));
+    this.renderer.toneMappingExposure = this.exposure;
     this.renderer.render(this.scene, this.camera);
     if (this.captureRequested) {
       this.captureRequested = false;
-      this._compose(src);
+      this._compose();
     }
   }
 
@@ -427,25 +557,18 @@ export class TryOnStudio {
     setTimeout(() => this.root.classList.remove('is-flash'), 350);
   }
 
-  _compose(src) {
-    const pr = this._pr;
-    const W = Math.round(this._w * pr);
-    const H = Math.round(this._h * pr);
+  _compose() {
+    const W = this.el.canvas.width;
+    const H = this.el.canvas.height;
+    const pr = W / this._w;
     const c = document.createElement('canvas');
     c.width = W;
     c.height = H;
     const ctx = c.getContext('2d');
     ctx.fillStyle = '#0e0c0b';
     ctx.fillRect(0, 0, W, H);
-    const m = this.map;
-    ctx.save();
-    if (src.mirror) {
-      ctx.translate(W, 0);
-      ctx.scale(-1, 1);
-    }
-    ctx.drawImage(src.el, m.ox * pr, m.oy * pr, m.dw * pr, m.dh * pr);
-    ctx.restore();
-    // Must happen in the same task as render() (no preserveDrawingBuffer).
+    // The picture and the jewellery are already one image. This must run in
+    // the same task as render() (no preserveDrawingBuffer).
     ctx.drawImage(this.el.canvas, 0, 0, W, H);
 
     const pad = 22 * pr;
