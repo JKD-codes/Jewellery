@@ -84,6 +84,7 @@ export class TryOnStudio {
 
     this._buildDock(thumbs);
     this._bind();
+    if (import.meta.env.DEV) window.__studio = this;
   }
 
   /* ---------------------------------------------------------------- ui */
@@ -218,6 +219,7 @@ export class TryOnStudio {
     this.anchor?.dispose();
     this.anchor = createAnchor(this, spec);
     this.lastSeen = -1e9;
+    this.misses = 0;
     this.hintSince = performance.now();
     this.el.hintIcon.innerHTML = ICONS[ICON_FOR[spec.tryOn]];
     this.el.hintText.textContent = HINTS[spec.tryOn];
@@ -377,15 +379,22 @@ export class TryOnStudio {
         console.error('[try-on] detection failed', err);
       }
       if (res) {
+        this.lastResult = res;
+        // Re-acquired after losing track: start smoothing/physics afresh so
+        // nothing snaps or swings from the jump.
+        if (this.mode === 'camera' && !this._tracking()) anchor.reset();
         const found = anchor.apply(res, this.map, now / 1000);
         if (found) {
           this.lastSeen = now;
+          this.misses = 0;
           if (this.mode === 'photo') this.photoFound = true;
+        } else {
+          this.misses = (this.misses || 0) + 1;
         }
       }
     }
 
-    const visible = this.mode === 'photo' ? !!this.photoFound && !!src : now - this.lastSeen < 450;
+    const visible = this.mode === 'photo' ? !!this.photoFound && !!src : this._tracking();
     if (anchor) {
       anchor.setVisible(visible);
       anchor.tick(dt, now / 1000);
@@ -402,6 +411,11 @@ export class TryOnStudio {
       this.captureRequested = false;
       this._compose(src);
     }
+  }
+
+  /** Still tracking? Tolerates a couple of missed frames and slow devices. */
+  _tracking() {
+    return (this.misses || 0) < 3 && performance.now() - this.lastSeen < 1500;
   }
 
   /* -------------------------------------------------------------- capture */

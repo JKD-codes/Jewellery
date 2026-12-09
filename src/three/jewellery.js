@@ -438,6 +438,7 @@ function jhumkaPiece(j) {
   clapper.position.y = rimY - 1.6;
 
   piece.userData.drop = drop;
+  piece.scale.setScalar(1.2); // ~3.4 cm long
   return piece;
 }
 
@@ -446,13 +447,13 @@ function buildJhumka(j, { single }) {
     const p = jhumkaPiece(j);
     j.root.add(p);
     j.parts.drop = p.userData.drop;
-    j.radius = 16;
+    j.radius = 19;
     return;
   }
   const a = jhumkaPiece(j);
   const b = jhumkaPiece(j);
-  a.position.x = -11;
-  b.position.x = 11;
+  a.position.x = -13;
+  b.position.x = 13;
   a.rotation.y = 0.35;
   b.rotation.y = -0.35;
   j.root.add(a, b);

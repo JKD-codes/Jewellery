@@ -40,6 +40,49 @@ export class FrameMap {
   }
 }
 
+/**
+ * Detection runs at the camera's rate (often 15-30 fps, slower on old
+ * phones) while we render at the display rate. Each tracked object eases
+ * toward its latest detected pose every frame, so it glides instead of
+ * stepping. The first pose after a reset snaps into place.
+ */
+class Follow {
+  constructor(obj, rate = 24) {
+    this.obj = obj;
+    this.rate = rate;
+    this.p = new THREE.Vector3();
+    this.q = new THREE.Quaternion();
+    this.s = 1;
+    this.has = false;
+  }
+  set(p, q, s) {
+    this.p.copy(p);
+    if (q) this.q.copy(q);
+    this.s = s;
+    if (!this.has) {
+      this.obj.position.copy(this.p);
+      this.obj.quaternion.copy(this.q);
+      this.obj.scale.setScalar(this.s);
+      this.has = true;
+    }
+  }
+  tick(dt) {
+    if (!this.has) return;
+    const k = 1 - Math.exp(-dt * this.rate);
+    this.obj.position.lerp(this.p, k);
+    this.obj.quaternion.slerp(this.q, k);
+    const sc = this.obj.scale.x + (this.s - this.obj.scale.x) * k;
+    this.obj.scale.setScalar(sc);
+  }
+  reset() {
+    this.has = false;
+  }
+}
+
+const _tmpQ = new THREE.Quaternion();
+const _tmpE = new THREE.Euler();
+const _tmpV = new THREE.Vector3();
+
 class Anchor {
   constructor(studio, spec) {
     this.studio = studio;
@@ -92,12 +135,18 @@ export class HandAnchor extends Anchor {
     this.scale = new OneEuro(0.6, 0.0);
     this.axes = new OneEuroVec(6, 1.6, 0.25);
     this.basis = new THREE.Matrix4();
+    this.follow = new Follow(this.holder);
   }
 
   reset() {
     this.pos.reset();
     this.scale.reset();
     this.axes.reset();
+    this.follow.reset();
+  }
+
+  tick(dt) {
+    this.follow.tick(dt);
   }
 
   apply(res, map, t) {
@@ -138,14 +187,13 @@ export class HandAnchor extends Anchor {
     yAxis.addScaledVector(zAxis, -yAxis.dot(zAxis)).normalize();
     const xAxis = new THREE.Vector3().crossVectors(yAxis, zAxis);
     this.basis.makeBasis(xAxis, yAxis, zAxis);
-    this.holder.quaternion.setFromRotationMatrix(this.basis);
+    _tmpQ.setFromRotationMatrix(this.basis);
 
     const A = P(this.cfg.from);
     const B = P(this.cfg.to);
     const k = this.cfg.at;
     const c = this.pos.filter([A[0] + (B[0] - A[0]) * k, A[1] + (B[1] - A[1]) * k], t);
-    map.toScene(c, 0, this.holder.position);
-    this.holder.scale.setScalar(pxPerMm * this.studio.userScale);
+    this.follow.set(map.toScene(c, 0, _tmpV), _tmpQ, pxPerMm * this.studio.userScale);
     return true;
   }
 }
@@ -172,6 +220,7 @@ export class FaceAnchor extends Anchor {
         pos: new OneEuroVec(2, 1.3, 0.02),
         accel: new AccelTracker(),
         pendulum: new Pendulum(0.055, 3.0),
+        follow: new Follow(holder),
         shown: true,
       };
     });
@@ -189,6 +238,7 @@ export class FaceAnchor extends Anchor {
       s.pos.reset();
       s.accel.reset();
       s.pendulum.reset();
+      s.follow.reset();
     }
   }
 
@@ -221,15 +271,17 @@ export class FaceAnchor extends Anchor {
       const e = base[o < 0 ? 0 : 1];
       // Ear lobe: a little below and outside the face-outline point at ear level.
       const lobe = [
-        e[0] + v[0] * 0.13 * faceH + o * u[0] * 0.018 * faceW,
-        e[1] + v[1] * 0.13 * faceH + o * u[1] * 0.018 * faceW,
+        e[0] + v[0] * 0.14 * faceH + o * u[0] * 0.024 * faceW,
+        e[1] + v[1] * 0.14 * faceH + o * u[1] * 0.024 * faceW,
       ];
       const p = s.pos.filter(lobe, t);
-      map.toScene(p, 0, s.holder.position);
-      s.holder.scale.setScalar(pxPerMm * this.studio.userScale);
-      s.holder.rotation.set(0, yaw * 0.85, roll);
-      // The ear on the side the face turns toward goes behind the head.
-      s.shown = o < 0 ? turn > -0.34 : turn < 0.34;
+      _tmpQ.setFromEuler(_tmpE.set(0, yaw * 0.85, roll));
+      s.follow.set(map.toScene(p, 0, _tmpV), _tmpQ, pxPerMm * this.studio.userScale);
+      // The ear on the side the face turns toward goes behind the head
+      // (with hysteresis so it does not flicker at the threshold).
+      const away = o < 0 ? -turn : turn;
+      if (s.shown && away > 0.38) s.shown = false;
+      else if (!s.shown && away < 0.3) s.shown = true;
       s.holder.visible = s.shown;
       if (this.isStud) s.tilt.rotation.y = o * 0.5;
       const acc = s.accel.push(p[0], p[1], t);
@@ -241,6 +293,7 @@ export class FaceAnchor extends Anchor {
 
   tick(dt) {
     for (const s of this.sides) {
+      s.follow.tick(dt);
       const th = s.pendulum.step(dt);
       const drop = s.jewel.parts.drop;
       if (drop) drop.rotation.z = -(s.roll || 0) + th;
@@ -260,12 +313,6 @@ export class PoseAnchor extends Anchor {
     this.f = new OneEuroVec(6, 1.0, 0.01);
     this.accel = new AccelTracker();
     this.pendulum = new Pendulum(0.07, 2.6);
-  }
-
-  reset() {
-    this.f.reset();
-    this.accel.reset();
-    this.pendulum.reset();
   }
 
   apply(res, map, t) {
@@ -288,28 +335,44 @@ export class PoseAnchor extends Anchor {
 
     const pxPerMm = (sw / 345) * this.studio.userScale;
     const hTop = Math.min(30 * pxPerMm, 0.42 * mouthAbove);
+    // [centre x, y, across x, y, up x, y, px/mm, top height]
+    const target = [sx, sy, u[0], u[1], up[0], up[1], pxPerMm, hTop];
+    if (!this.shown) this.shown = target.slice();
+    this.target = target;
+    this.map = map;
+    const acc = this.accel.push(sx, sy, t);
+    this.pendulum.setPivotAcceleration(acc[0] / (pxPerMm * 1000));
+    return true;
+  }
+
+  reset() {
+    this.f.reset();
+    this.accel.reset();
+    this.pendulum.reset();
+    this.shown = null;
+  }
+
+  tick(dt) {
+    if (!this.shown || !this.target) return;
+    const k = 1 - Math.exp(-dt * 20);
+    for (let i = 0; i < 8; i++) this.shown[i] += (this.target[i] - this.shown[i]) * k;
+    const [sx, sy, ux, uy, upx, upy, pxPerMm, hTop] = this.shown;
     const Rx = 56 * pxPerMm;
     const Ry = hTop + 64 * pxPerMm;
     const bulge = 26 * pxPerMm;
     const tmp = [0, 0];
+    const map = this.map;
     this.jewel.setCurve(
       (a, out) => {
         const th = (a * Math.PI) / 2;
         const lx = Rx * Math.sin(th);
         const ly = hTop - Ry * Math.cos(th);
-        tmp[0] = sx + u[0] * lx + up[0] * ly;
-        tmp[1] = sy + u[1] * lx + up[1] * ly;
+        tmp[0] = sx + ux * lx + upx * ly;
+        tmp[1] = sy + uy * lx + upy * ly;
         return map.toScene(tmp, bulge * Math.cos(th), out);
       },
       pxPerMm,
     );
-    const bottom = this.jewel.parts.pendant.position;
-    const acc = this.accel.push(bottom.x, -bottom.y, t);
-    this.pendulum.setPivotAcceleration(acc[0] / (pxPerMm * 1000));
-    return true;
-  }
-
-  tick(dt) {
     this.jewel.parts.pendant.rotation.z = this.pendulum.step(dt);
   }
 }

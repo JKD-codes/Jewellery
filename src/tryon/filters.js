@@ -60,21 +60,31 @@ export class Pendulum {
   }
   /** ax: horizontal acceleration of the pivot in m/s^2 (screen right = +). */
   setPivotAcceleration(ax) {
-    const clamped = Math.max(-9, Math.min(9, ax));
-    this.ax += (clamped - this.ax) * 0.5;
+    if (!Number.isFinite(ax)) return;
+    // Ignore the tiny accelerations caused by tracking noise: a still head
+    // must give still earrings.
+    const dead = 0.7;
+    let a = Math.abs(ax) < dead ? 0 : ax - Math.sign(ax) * dead;
+    a = Math.max(-8, Math.min(8, a));
+    this.ax += (a - this.ax) * 0.45;
   }
   step(dt) {
     const g = 9.81;
     const L = this.length;
-    const n = 3;
-    const h = Math.min(dt, 0.05) / n;
+    const n = 4;
+    const h = Math.min(Math.max(dt, 0), 0.05) / n;
     for (let i = 0; i < n; i++) {
       const alpha = -(g / L) * Math.sin(this.theta) - this.damping * this.omega - (this.ax / L) * Math.cos(this.theta);
       this.omega += alpha * h;
+      this.omega = Math.max(-12, Math.min(12, this.omega));
       this.theta += this.omega * h;
     }
-    this.theta = Math.max(-0.7, Math.min(0.7, this.theta));
-    this.ax *= Math.exp(-dt * 10);
+    if (this.theta > 0.6 || this.theta < -0.6) {
+      this.theta = Math.max(-0.6, Math.min(0.6, this.theta));
+      this.omega *= -0.3;
+    }
+    this.ax *= Math.exp(-dt * 12);
+    if (!Number.isFinite(this.theta)) this.reset();
     return this.theta;
   }
   reset() {
