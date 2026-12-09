@@ -78,14 +78,15 @@ export const PRODUCTS = [
     tryOn: 'earring',
     metal: 'white18',
     metals: ['white18', 'yellow18', 'rose18'],
-    stone: '2 × 0.50 ct diamonds',
+    stone: '2 × 0.50 ct diamonds, star halos',
     price: 168000,
     description:
-      'The everyday diamond, done properly: matched round brilliants in four-claw baskets that sit close to the ear and catch light from every angle.',
+      'A matched pair of round brilliants, each ringed by sixteen diamonds, large and small in turn, so the halo shines as an eight-pointed star. The halo stones lean outward a little, so the cluster catches light from every angle.',
     specs: [
-      ['Stones', '2 × 0.50 ct · round brilliant'],
-      ['Setting', 'Four-claw basket'],
-      ['Fastening', 'Push back'],
+      ['Centre stones', '2 × 0.50 ct · round brilliant'],
+      ['Halo', '32 round brilliant diamonds'],
+      ['Size', 'approx. 9.6 mm across'],
+      ['Fastening', 'Screw back'],
     ],
   },
   {

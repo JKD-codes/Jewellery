@@ -4,6 +4,7 @@ import { createOccluderMaterial, getShadowTexture } from '../three/materials.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FACE_TRIS, FACE_VERTS } from './face-mesh.js';
 import { GRAVITY, JhumkaSway, OneEuro, OneEuroVec, PivotSmoother, STEP, Swing } from './filters.js';
+import { Glints } from './glints.js';
 import { gravity } from './gravity.js';
 
 /*
@@ -475,6 +476,7 @@ export class FaceAnchor extends Anchor {
         shown: true,
         ppm: 1,
         sway: p.drop ? new JhumkaSway(p) : null,
+        glints: p.glints ? new Glints(p.glints, o + 3) : null,
       };
     });
 
@@ -583,8 +585,10 @@ export class FaceAnchor extends Anchor {
         s.near = near;
         // (Meshes only: a group's order would also sort it before the picture.)
         s.jewel.root.traverse((m) => {
-          if (!m.isGroup) m.renderOrder = near ? -2 : 1;
+          if (!m.isGroup && !m.isSprite) m.renderOrder = near ? -2 : 1;
         });
+        // (Glints draw after everything solid, so they need this instead.)
+        s.glints?.setDepthTest(!near);
       }
     }
     this.debug = { yaw: +((Math.atan2(e[6], e[8]) * 180) / Math.PI).toFixed(1), depth: +D.toFixed(1), shown: this.sides.map((s) => s.shown) };
@@ -640,14 +644,20 @@ export class FaceAnchor extends Anchor {
     this.saveAdjust();
   }
 
-  tick(dt) {
+  tick(dt, t) {
     if (!this.ppm) return;
     const us = this.studio.userScale;
     for (const s of this.sides) {
       s.holder.scale.setScalar(s.ppm * us);
       // The bell swings from the hinge's real motion, measured in mm.
       s.sway?.step(dt, 1 / s.ppm);
+      if (s.shown) s.glints?.update(t, s.ppm * us);
     }
+  }
+
+  dispose() {
+    for (const s of this.sides) s.glints?.dispose();
+    super.dispose();
   }
 }
 

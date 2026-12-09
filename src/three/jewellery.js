@@ -244,13 +244,35 @@ function buildHalo(j) {
 
 /* ============================================================= earrings === */
 
+/*
+ * Starlight: a 0.50 ct round brilliant in four claws, ringed by sixteen
+ * diamonds, large and small in turn, so the halo makes an eight-pointed
+ * star. About 9.6 mm across. The halo stones lean outward a little, like
+ * a cluster, so some of them always face the light.
+ */
+const STAR = {
+  R: 2.6, // centre stone, ~0.50 ct
+  big: { r: 0.72, at: 3.82, y: -0.6, tilt: 0.26 },
+  small: { r: 0.42, at: 3.46, y: -0.66, tilt: 0.16 },
+  count: 16,
+};
+
+/** Radius of a smooth eight-pointed star: `outer` at the points, `inner` between. */
+const starRadius = (a, inner, outer) => inner + (outer - inner) * Math.pow(0.5 + 0.5 * Math.cos(8 * a), 1.6);
+
 function studPiece(j, parent) {
   const metal = j.metalMaterials[0] ?? j.metalMat();
+  const diamond = j.gem('diamond');
   const g = new THREE.Group();
-  const R = 2.6; // ~0.50 ct
-  j.mesh(roundGem(), j.gem('diamond'), g, false).scale.setScalar(R);
+  const { R, big, small } = STAR;
+  const TAU = Math.PI * 2;
+  j.mesh(roundGem(), diamond, g, false).scale.setScalar(R);
+  // Where the stones' tables are, and which way they face: the try-on
+  // studio makes them glint as the head moves.
+  const glints = [{ p: new THREE.Vector3(0, 0.3 * R, 0), n: new THREE.Vector3(0, 1, 0), r: R }];
+
   for (let k = 0; k < 4; k++) {
-    const a = (k / 4) * Math.PI * 2 + Math.PI / 4;
+    const a = (k / 4) * TAU + Math.PI / 4;
     const c = Math.cos(a);
     const s = Math.sin(a);
     j.mesh(
@@ -261,20 +283,81 @@ function studPiece(j, parent) {
           [1.05 * R * c, -0.04, 1.05 * R * s],
           [0.88 * R * c, 0.19 * R, 0.88 * R * s],
         ],
-        0.12 * R,
+        0.1 * R,
       ),
       metal,
       g,
     );
   }
-  const rail = new THREE.TorusGeometry(0.82 * R, 0.07 * R, 10, 48);
-  rail.rotateX(Math.PI / 2);
-  rail.translate(0, -0.34 * R, 0);
-  j.mesh(rail, metal, g);
+  const torus = (radius, tube, y) => {
+    const t = new THREE.TorusGeometry(radius, tube, 10, 64);
+    t.rotateX(Math.PI / 2);
+    t.translate(0, y, 0);
+    j.mesh(t, metal, g);
+  };
+  torus(0.82 * R, 0.07 * R, -0.34 * R); // basket rail
+  torus(3.02, 0.15, -0.8); // seat between the centre and the halo
+
+  // The halo.
+  const axis = new THREE.Vector3();
+  const stones = [];
+  const beads = [];
+  for (let k = 0; k < STAR.count; k++) {
+    const s = k % 2 ? small : big;
+    const a = (k / STAR.count) * TAU;
+    const c = Math.cos(a);
+    const sn = Math.sin(a);
+    // Lean the table outward: turn about the tangent, (0,1,0) toward (c,0,sn).
+    _q.setFromAxisAngle(axis.set(sn, 0, -c), s.tilt);
+    _p.set(c * s.at, s.y, sn * s.at);
+    stones.push(compose(_p, _q, uniform(s.r)));
+    const n = new THREE.Vector3(0, 1, 0).applyQuaternion(_q);
+    glints.push({ p: _p.clone().addScaledVector(n, 0.3 * s.r), n, r: s.r });
+    // A raised bead between each pair of stones holds both.
+    const am = a + Math.PI / STAR.count;
+    const rm = (big.at + small.at) / 2 + 0.12;
+    beads.push(compose(_p.set(Math.cos(am) * rm, -0.36, Math.sin(am) * rm), _q.identity(), uniform(0.17)));
+  }
+  j.instanced(roundGem(), diamond, stones, g);
+  j.instanced(loSphere(), metal, beads, g);
+
+  // Star-shaped rim around the halo, and a smaller one behind it.
+  const star = (inner, outer, n = 192) =>
+    Array.from({ length: n }, (_, i) => {
+      const a = (i / n) * TAU;
+      const r = starRadius(a, inner, outer);
+      return [Math.cos(a) * r, Math.sin(a) * r];
+    });
+  const to3 = (y) => ([x, z]) => new THREE.Vector3(x, y, z);
+  const rimIn = small.at + small.r + 0.12;
+  const rimOut = big.at + big.r + 0.1;
+  j.mesh(closedTube(star(rimIn, rimOut), to3(-0.72), 0.2, 256), metal, g);
+  j.mesh(closedTube(star(2.95, 3.55), to3(-1.6), 0.3, 192), metal, g);
+  // Eight struts from the back gallery out to the points of the star.
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * TAU;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    j.mesh(
+      clawGeometry(
+        [
+          [3.5 * c, -1.6, 3.5 * s],
+          [4.15 * c, -1.25, 4.15 * s],
+          [rimOut * c, -0.78, rimOut * s],
+        ],
+        0.17,
+        12,
+      ),
+      metal,
+      g,
+    );
+  }
+
   const post = new THREE.CylinderGeometry(0.42, 0.42, 9, 16);
   post.translate(0, -1.05 * R - 4.5, 0);
   const postMesh = j.mesh(post, metal, g);
   g.userData.post = postMesh;
+  g.userData.glints = glints;
   g.rotation.x = Math.PI / 2; // gem faces the viewer, post goes back
   parent.add(g);
   return g;
@@ -284,7 +367,8 @@ function buildStuds(j, { single, spread }) {
   if (single) {
     const p = studPiece(j, j.root);
     j.parts.post = p.userData.post;
-    j.radius = 4;
+    j.parts.glints = { parent: p, points: p.userData.glints };
+    j.radius = 5.5;
     return;
   }
   const a = studPiece(j, j.root);
@@ -294,7 +378,7 @@ function buildStuds(j, { single, spread }) {
   j.root.add(pa, pb);
   pa.add(a);
   pb.add(b);
-  const gap = spread ? 7.5 : 4.6;
+  const gap = spread ? 9 : 6.2;
   pa.position.set(-gap, 0, 0);
   pb.position.set(gap, 0, 0);
   pa.rotation.y = 0.28;
@@ -308,7 +392,7 @@ function buildStuds(j, { single, spread }) {
     pa.rotation.y = 0.28 + Math.sin(t * 0.9) * 0.35;
     pb.rotation.y = -0.28 + Math.sin(t * 0.9 + 1.2) * 0.35;
   };
-  j.radius = 8.5;
+  j.radius = 11.5;
 }
 
 function jhumkaPiece(j) {
