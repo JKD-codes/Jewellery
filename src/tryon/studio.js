@@ -159,10 +159,57 @@ export class TryOnStudio {
         else this.close();
       }
     });
+    this._bindAdjust();
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.isOpen && this.mode === 'camera') this._stopCamera();
       else if (!document.hidden && this.isOpen && this.mode === 'camera' && !this.stream) this.useCamera();
     });
+  }
+
+  /** Drag an earring to sit it on your own lobe; double-tap it to reset. */
+  _bindAdjust() {
+    const c = this.el.canvas;
+    const at = (e) => {
+      const r = c.getBoundingClientRect();
+      return [e.clientX - r.left, e.clientY - r.top];
+    };
+    let drag = null;
+    c.addEventListener('pointerdown', (e) => {
+      const a = this.anchor;
+      if (!a?.adjustable || drag) return;
+      const [x, y] = at(e);
+      const side = a.hit(x, y);
+      if (!side) return;
+      e.preventDefault();
+      c.setPointerCapture(e.pointerId);
+      const now = performance.now();
+      if (now - (this.lastTap || 0) < 320) {
+        a.resetAdjust();
+        this.photoDirty = this.mode === 'photo';
+        this.lastTap = 0;
+        return;
+      }
+      this.lastTap = now;
+      drag = { id: e.pointerId, side, x, y };
+      this.root.classList.add('is-adjusting');
+    });
+    c.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const [x, y] = at(e);
+      this.anchor.nudge(drag.side, x - drag.x, y - drag.y);
+      drag.x = x;
+      drag.y = y;
+      // A photo is only measured once: place the earrings again now.
+      if (this.mode === 'photo' && this.lastResult) this.anchor.apply(this.lastResult, this.map, performance.now() / 1000);
+    });
+    const end = (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      drag = null;
+      this.anchor?.saveAdjust?.();
+      this.root.classList.remove('is-adjusting');
+    };
+    c.addEventListener('pointerup', end);
+    c.addEventListener('pointercancel', end);
   }
 
   _setModeButtons() {
@@ -534,8 +581,13 @@ export class TryOnStudio {
     const ready = !!this.tracker && !!src && this.el.error.hidden;
     const showHint = ready && !visible && now - Math.max(this.lastSeen, this.hintSince || 0) > 1200;
     this.el.hint.hidden = !showHint;
+    // Once, the first time earrings are on: say they can be moved.
+    if (visible && anchor?.adjustable && !this.tipShown) {
+      this.tipShown = true;
+      this.tipUntil = now + 5000;
+    }
     if (ready && !visible && !showHint && this.el.loader.hidden) this._status(LOOKING[this.spec.tryOn]);
-    else if (ready) this._status(null);
+    else if (ready) this._status(visible && anchor?.adjustable && now < (this.tipUntil || 0) ? 'Drag an earring to fine-tune where it sits' : null);
 
     if (!src) this.bg.visible = false;
     this.exposure += (this.exposureTarget - this.exposure) * (1 - Math.exp(-dt * 2.5));

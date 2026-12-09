@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { buildJewel } from '../three/jewellery.js';
 import { createOccluderMaterial, getShadowTexture } from '../three/materials.js';
-import { GRAVITY, OneEuro, OneEuroVec, PivotSmoother, STEP, Swing } from './filters.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { FACE_TRIS, FACE_VERTS } from './face-mesh.js';
+import { GRAVITY, JhumkaSway, OneEuro, OneEuroVec, PivotSmoother, STEP, Swing } from './filters.js';
 import { gravity } from './gravity.js';
 
 /*
@@ -19,7 +21,6 @@ import { gravity } from './gravity.js';
  */
 
 const v3 = () => new THREE.Vector3();
-const DOWN = new THREE.Vector3(0, -1, 0);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 /** Maps normalised landmark coordinates to stage pixels and scene space. */
@@ -47,6 +48,11 @@ export class FrameMap {
   toScene(p, z = 0, out = v3()) {
     return out.set(p[0] - this.W / 2, this.H / 2 - p[1], z);
   }
+  /** Normalised picture coordinates (u right, v down) and a depth -> scene position. */
+  uv(u, v, z, out = v3()) {
+    const x = this.mirror ? 1 - u : u;
+    return out.set(this.ox + x * this.dw - this.W / 2, this.H / 2 - (this.oy + v * this.dh), z);
+  }
   /** Tracker "world" vector (x right, y down, z away) -> scene direction. */
   dir(x, y, z, out = v3()) {
     return out.set(this.mirror ? -x : x, -y, -z);
@@ -65,18 +71,7 @@ const _y = v3();
 const _z = v3();
 const _p = v3();
 const _r = v3();
-const _q = new THREE.Quaternion();
-const _qp = new THREE.Quaternion();
-const _qi = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
-
-/** Rotation whose x axis is `x` and whose y axis is `y` made perpendicular. */
-function frameQuat(x, y, out) {
-  _x.copy(x).normalize();
-  _y.copy(y).addScaledVector(_x, -y.dot(_x)).normalize();
-  _z.crossVectors(_x, _y);
-  return out.setFromRotationMatrix(_m.makeBasis(_x, _y, _z));
-}
 
 class Anchor {
   constructor(studio, spec) {
@@ -387,29 +382,79 @@ export class HandAnchor extends Anchor {
 
 /* -------------------------------------------------------------- earrings */
 
-const FACE = {
-  width: 142, // mm between face-outline landmarks 234 and 454, near the ears
-  lobe: [74, -24, -10], // piercing, from the middle of those two points (x per side)
-  head: { centre: [0, 15, -12], radii: [62, 105, 92] }, // ellipsoid stand-in for the head
+/*
+ * The face tracker fits MediaPipe's canonical face (centimetres, see
+ * face-mesh.js) to the picture and reports the fit as a pose: a rotation
+ * and a position seen through a camera with a 63° vertical field of view.
+ * The ear lobes, and the stand-ins for the face, skull and neck that hide
+ * an earring as the head turns, are laid out on that canonical face and
+ * projected exactly as the tracker projects it. So every point lands where
+ * that part of the head really is in the picture, in perspective, however
+ * far the head turns.
+ */
+const FOCAL = 1 / (2 * Math.tan((63 * Math.PI) / 360)); // in picture heights
+const EAR = {
+  // Piercing, on the front of each lobe (x per side). Checked against
+  // photos of real ears and pierced lobes from the front to three-quarters.
+  lobe: [7.65, -2.45, -4.25],
+  // Beyond the face mesh: the back of the head and the neck.
+  skull: { centre: [0, 1.5, -4.2], radii: [7.0, 10.5, 9.8] },
+  neck: { centre: [0, -13, -4.6], radius: 5.2, length: 19 },
 };
-// Face-outline landmark pairs (one per side), top to jaw.
-const OUTLINE = [
-  [234, 454],
-  [127, 356],
-  [93, 323],
-  [132, 361],
-];
+const _P = v3();
+const ADJUST_KEY = 'aurelle.earAdjust';
+const ADJUST_MAX = 1.6; // cm either way
+
+function loadAdjust() {
+  try {
+    const a = JSON.parse(localStorage.getItem(ADJUST_KEY));
+    if (a && [a.x, a.y, a.z].every(Number.isFinite)) return a;
+  } catch {
+    /* private mode, bad data */
+  }
+  return { x: 0, y: 0, z: 0 };
+}
+
+/** One depth-only mesh for the face, skull and neck, in canonical cm. */
+function headOccluderGeometry() {
+  const parts = [];
+  const face = new THREE.BufferGeometry();
+  face.setAttribute('position', new THREE.BufferAttribute(FACE_VERTS.slice(), 3));
+  face.setIndex(new THREE.BufferAttribute(FACE_TRIS, 1));
+  parts.push(face);
+  const skull = new THREE.SphereGeometry(1, 28, 18);
+  skull.scale(...EAR.skull.radii);
+  skull.translate(...EAR.skull.centre);
+  parts.push(skull);
+  const neck = new THREE.CylinderGeometry(EAR.neck.radius, EAR.neck.radius, EAR.neck.length, 24, 1, true);
+  neck.translate(...EAR.neck.centre);
+  parts.push(neck);
+  for (const g of parts) {
+    g.deleteAttribute('normal');
+    g.deleteAttribute('uv');
+  }
+  const geo = mergeGeometries(parts);
+  parts.forEach((g) => g.dispose());
+  return geo;
+}
 
 export class FaceAnchor extends Anchor {
   constructor(studio, spec) {
     super(studio, spec);
-    this.head = new THREE.Group();
-    this.group.add(this.head);
     // The head hides the far earring as you turn, gradually, like a real one.
-    const occ = this.occluder(new THREE.SphereGeometry(1, 48, 32));
-    occ.position.fromArray(FACE.head.centre);
-    occ.scale.fromArray(FACE.head.radii);
-    this.head.add(occ);
+    const geo = headOccluderGeometry();
+    this.canon = geo.attributes.position.array.slice();
+    // Jaws differ more than anything else on the average face: draw its
+    // lower half a little narrower, so an earring hanging beside a slim jaw
+    // is never cut by it. (It still hides the far earring as the head turns.)
+    for (let i = 0; i < FACE_VERTS.length; i += 3) {
+      const t = clamp((0.5 - this.canon[i + 1]) / 3.5, 0, 1);
+      this.canon[i] *= 1 - 0.07 * t * t * (3 - 2 * t);
+    }
+    this.occ = this.occluder(geo);
+    this.occ.material.side = THREE.DoubleSide;
+    this.occ.frustumCulled = false;
+    this.group.add(this.occ);
 
     this.isStud = spec.model === 'studs';
     this.sides = [-1, 1].map((o) => {
@@ -417,116 +462,191 @@ export class FaceAnchor extends Anchor {
       this.jewels.push(jewel);
       if (jewel.parts.post) jewel.parts.post.visible = false;
       const holder = new THREE.Group();
-      holder.position.set(o * FACE.lobe[0], FACE.lobe[1], FACE.lobe[2]);
-      // Ear lobes face outward: turn the front of the earring with them.
-      holder.rotation.y = o * (this.isStud ? 0.5 : 0.35);
-      holder.add(jewel.root);
-      this.head.add(holder);
+      const turn = new THREE.Group();
+      turn.add(jewel.root);
+      holder.add(turn);
+      this.group.add(holder);
       const p = jewel.parts;
       return {
-        o,
+        o, // canonical side: -1 is the picture's left in an unmirrored photo
         jewel,
         holder,
+        turn,
         shown: true,
-        // Bell of a jhumka on its hinge (~19 mm equivalent pendulum, ~3.6 Hz),
-        // settling in about a second like a real one hooked through a lobe.
-        swing: p.drop ? new Swing({ length: 19, damping: 3.2, limit: 0.75 }) : null,
-        // Pearl clapper inside the bell, stopped by the rim.
-        clapper: p.clapper ? new Swing({ length: 15.7, damping: 3, limit: 0.32 }) : null,
-        // Tiny pearls on jump rings: quick, short jiggle.
-        pearls: p.hangPearls ? new Swing({ length: 2.1, damping: 14, limit: 0.5 }) : null,
+        ppm: 1,
+        sway: p.drop ? new JhumkaSway(p) : null,
       };
     });
 
-    this.pos = new OneEuroVec(3, 1.4, 0.015);
     this.axes = new OneEuroVec(6, 1.4, 0.8);
-    this.scale = new OneEuro(0.8, 0.4);
+    this.pos = new OneEuroVec(2, 1.4, 0.015);
+    this.depth = new OneEuro(0.8, 0.03);
+    // Ears sit a little differently on every head: the wearer can drag the
+    // earrings onto their own lobes, and that is remembered.
+    this.adjustable = true;
+    this.adjust = loadAdjust();
+    this.R = new THREE.Matrix3();
+    this.Rs = new THREE.Quaternion();
+    this.T = v3();
     this.reset();
   }
 
   reset() {
-    this.pos.reset();
     this.axes.reset();
-    this.scale.reset();
+    this.pos.reset();
+    this.depth.reset();
     this.ppm = 0;
     for (const s of this.sides) {
-      s.swing?.reset();
-      s.clapper?.reset();
-      s.pearls?.reset();
+      s.sway?.reset();
       s.shown = true;
     }
   }
 
+  /** Canonical point (cm) -> scene position; returns its distance from the camera (cm). */
+  _project(x, y, z, out) {
+    const e = this.R.elements;
+    const T = this.T;
+    const px = e[0] * x + e[3] * y + e[6] * z + T.x;
+    const py = e[1] * x + e[4] * y + e[7] * z + T.y;
+    const pz = e[2] * x + e[5] * y + e[8] * z + T.z;
+    const d = Math.max(1, -pz);
+    this.map.uv(0.5 + (px / d) * FOCAL * this.ar, 0.5 - (py / d) * FOCAL, (pz - T.z) * this.k, out);
+    return d;
+  }
+
   apply(res, map, t) {
-    const lm = res.faceLandmarks?.[0];
-    if (!lm || lm.length < 455) return false;
-    // In the mirrored selfie view the face's own right side is on screen right.
-    const L = map.mirror ? 1 : 0;
-    const R = 1 - L;
-    const left = map.point3(lm[OUTLINE[0][L]], _a);
-    const right = map.point3(lm[OUTLINE[0][R]], _b);
-    // 3D width does not shrink when the head turns, unlike the 2D one.
-    const width = left.distanceTo(right);
-    if (width < 20) return false;
-    const mid = _c.addVectors(left, right).multiplyScalar(0.5);
+    const m = res.facialTransformationMatrixes?.[0]?.data;
+    if (!res.faceLandmarks?.[0] || !m || m.length < 16) return false;
+    const depth = -m[14];
+    if (!(depth > 5) || !map.dw) return false;
+    const ar = map.dh / map.dw; // picture height / width
 
-    const across = _x.set(0, 0, 0);
-    for (const pair of OUTLINE) {
-      across.add(map.point3(lm[pair[R]], _p)).sub(map.point3(lm[pair[L]], _r));
+    // Smooth the pose: its two axes, where its origin is in the picture
+    // (in display pixels, the units jitter is seen in) and its distance.
+    const f = this.axes.filter([m[0], m[1], m[2], m[4], m[5], m[6]], t);
+    const c = this.pos.filter([(0.5 + (m[12] / depth) * FOCAL * ar) * map.dw, (0.5 - (m[13] / depth) * FOCAL) * map.dh], t);
+    const D = this.depth.filter(depth, t);
+    _x.set(f[0], f[1], f[2]).normalize();
+    _y.set(f[3], f[4], f[5]);
+    _y.addScaledVector(_x, -_y.dot(_x)).normalize();
+    _z.crossVectors(_x, _y);
+    this.R.set(_x.x, _y.x, _z.x, _x.y, _y.y, _z.y, _x.z, _y.z, _z.z);
+    this.T.set(((c[0] / map.dw - 0.5) * D) / (FOCAL * ar), ((0.5 - c[1] / map.dh) * D) / FOCAL, -D);
+    this.map = map;
+    this.ar = ar;
+    this.k = (FOCAL * map.dh) / D; // pixels per cm at the head
+    this.ppm = this.k / 10;
+
+    // The same rotation in scene axes (the selfie view is a mirror image).
+    if (map.mirror) {
+      _x.set(_x.x, -_x.y, -_x.z);
+      _y.set(-_y.x, _y.y, _y.z);
+      _z.set(-_z.x, _z.y, _z.z);
     }
-    const up = _y.subVectors(map.point3(lm[10], _p), map.point3(lm[152], _r));
-    const f = this.axes.filter([across.x, across.y, across.z, up.x, up.y, up.z].map((v, i) => v / (i < 3 ? 4 : 1) / width), t);
-    frameQuat(_p.set(f[0], f[1], f[2]), _r.set(f[3], f[4], f[5]), this.head.quaternion);
+    this.Rs.setFromRotationMatrix(_m.makeBasis(_x, _y, _z));
 
-    const ppm = this.scale.filter(width / FACE.width, t);
-    const c = this.pos.filter([mid.x, mid.y, mid.z], t);
-    this.head.position.set(c[0], c[1], c[2]);
-    this.head.scale.setScalar(ppm);
-    this.ppm = ppm;
+    // Stand-ins for the head, posed in perspective.
+    const src = this.canon;
+    const pos = this.occ.geometry.attributes.position;
+    const dst = pos.array;
+    for (let i = 0; i < src.length; i += 3) {
+      this._project(src[i], src[i + 1], src[i + 2], _P);
+      dst[i] = _P.x;
+      dst[i + 1] = _P.y;
+      dst[i + 2] = _P.z;
+    }
+    pos.needsUpdate = true;
 
-    // Past ~45° the far ear is fully behind the head: stop drawing it
-    // (with hysteresis). Before that the head occluder hides it gradually.
-    const zx = _d.set(0, 0, 1).applyQuaternion(this.head.quaternion).x;
+    const lx = EAR.lobe[0] + this.adjust.x;
+    const ly = EAR.lobe[1] + this.adjust.y;
+    const lz = EAR.lobe[2] + this.adjust.z;
+    const e = this.R.elements;
     for (const s of this.sides) {
-      const away = s.o * zx;
-      if (s.shown && away > 0.8) s.shown = false;
-      else if (!s.shown && away < 0.7) s.shown = true;
+      // Each earring hangs from its own lobe, at the scale of its own depth.
+      const d = this._project(s.o * lx, ly, lz, s.holder.position);
+      s.ppm = (FOCAL * map.dh) / d / 10;
+      const side = map.mirror ? -s.o : s.o;
+      // Ear lobes face outward: turn the front of the earring with them.
+      s.holder.quaternion.copy(this.Rs);
+      s.turn.rotation.y = side * (this.isStud ? 0.55 : 0.35);
+      // Past ~55° the far ear is wholly behind the head: stop drawing it
+      // (with hysteresis). Before that the stand-ins hide it gradually.
+      const nz = (e[2] * s.o + e[8] * 0.3) / 1.044;
+      if (s.shown && nz < -0.6) s.shown = false;
+      else if (!s.shown && nz > -0.5) s.shown = true;
       s.holder.visible = s.shown;
+      // Nothing on the head hides the earring on the ear you can see, but
+      // the far one goes behind the cheek from about 10° of turn: draw the
+      // near one before the head's stand-ins and the far one after them.
+      const near = s.near ? nz > 0.04 : nz > 0.12;
+      if (near !== s.near) {
+        s.near = near;
+        // (Meshes only: a group's order would also sort it before the picture.)
+        s.jewel.root.traverse((m) => {
+          if (!m.isGroup) m.renderOrder = near ? -2 : 1;
+        });
+      }
     }
+    this.debug = { yaw: +((Math.atan2(e[6], e[8]) * 180) / Math.PI).toFixed(1), depth: +D.toFixed(1), shown: this.sides.map((s) => s.shown) };
     return true;
+  }
+
+  /** The earring drawn nearest stage pixel (x, y), if one is within reach. */
+  hit(x, y) {
+    if (!this.ppm || !this.group.visible) return null;
+    let best = null;
+    let bestD = Infinity;
+    for (const s of this.sides) {
+      if (!s.shown) continue;
+      // The piece hangs below its piercing: aim at its middle.
+      const sx = s.holder.position.x + this.map.W / 2;
+      const sy = this.map.H / 2 - s.holder.position.y + 8 * s.ppm;
+      const d = Math.hypot(x - sx, y - sy);
+      if (d < Math.max(48, 22 * s.ppm) && d < bestD) {
+        best = s;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  /** Move the piercings by a drag of (dx, dy) stage pixels on one earring. */
+  nudge(side, dx, dy) {
+    if (!this.k) return;
+    // The drag, in the head's own axes (cm); depth along the view is unknown.
+    _P.set(dx / this.k, -dy / this.k, 0);
+    if (this.map.mirror) _P.x = -_P.x;
+    const e = this.R.elements;
+    const cx = e[0] * _P.x + e[1] * _P.y;
+    const cy = e[3] * _P.x + e[4] * _P.y;
+    const cz = e[6] * _P.x + e[7] * _P.y;
+    const a = this.adjust;
+    // Outward on this ear is outward on both.
+    a.x = clamp(a.x + cx * side.o, -ADJUST_MAX, ADJUST_MAX);
+    a.y = clamp(a.y + cy, -ADJUST_MAX, ADJUST_MAX);
+    a.z = clamp(a.z + cz, -ADJUST_MAX, ADJUST_MAX);
+  }
+
+  saveAdjust() {
+    try {
+      localStorage.setItem(ADJUST_KEY, JSON.stringify(this.adjust));
+    } catch {
+      /* not saved: fine */
+    }
+  }
+
+  resetAdjust() {
+    this.adjust = { x: 0, y: 0, z: 0 };
+    this.saveAdjust();
   }
 
   tick(dt) {
     if (!this.ppm) return;
     const us = this.studio.userScale;
-    const mm = 1 / this.ppm;
     for (const s of this.sides) {
-      s.holder.scale.setScalar(us);
-      if (!s.swing) continue;
-      const parts = s.jewel.parts;
-
-      // Bell: hangs from its hinge, driven by the hinge's real motion.
-      const hinge = parts.drop;
-      hinge.parent.getWorldQuaternion(_qp);
-      const rest = _r.copy(DOWN).applyQuaternion(_qp);
-      hinge.getWorldPosition(_p).multiplyScalar(mm);
-      const dir = s.swing.step(dt, _p, rest);
-      hinge.quaternion.setFromUnitVectors(DOWN, _d.copy(dir).applyQuaternion(_qi.copy(_qp).invert()));
-
-      // Pieces inside the bell react to the bell's own motion.
-      parts.bell.getWorldQuaternion(_qp);
-      _qi.copy(_qp).invert();
-      rest.copy(DOWN).applyQuaternion(_qp);
-      if (s.clapper) {
-        parts.clapper.getWorldPosition(_p).multiplyScalar(mm);
-        const dc = s.clapper.step(dt, _p, rest);
-        parts.clapper.quaternion.setFromUnitVectors(DOWN, _d.copy(dc).applyQuaternion(_qi));
-      }
-      if (s.pearls) {
-        parts.bell.localToWorld(_p.copy(parts.pearlPivot)).multiplyScalar(mm);
-        const dp = s.pearls.step(dt, _p, rest);
-        parts.hangPearls(_d.copy(dp).applyQuaternion(_qi));
-      }
+      s.holder.scale.setScalar(s.ppm * us);
+      // The bell swings from the hinge's real motion, measured in mm.
+      s.sway?.step(dt, 1 / s.ppm);
     }
   }
 }

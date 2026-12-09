@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { getStudioEnvironment } from './env.js';
 import { getShadowTexture } from './materials.js';
 import { buildJewel } from './jewellery.js';
+import { JhumkaSway } from '../tryon/filters.js';
 
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -46,13 +46,13 @@ const PRESENT = {
 
 /** A self-contained scene showing one product, used by every viewer. */
 export class ProductScene {
-  constructor(spec, { metal, env = 'light', fov = 24 } = {}) {
+  constructor(spec, { metal, env = 'light', fov = 24, spread = false } = {}) {
     this.spec = spec;
     this.present = PRESENT[spec.model];
     this.scene = new THREE.Scene();
     addStudioLights(this.scene, env);
 
-    this.jewel = buildJewel(spec, { metal, env });
+    this.jewel = buildJewel(spec, { metal, env, spread });
     this.tilt = new THREE.Group();
     this.spin = new THREE.Group();
     this.tilt.rotation.x = this.present.tilt;
@@ -98,6 +98,11 @@ export class ProductScene {
   }
 
   update(t, dt) {
+    if (this.manual) {
+      // Posed by its owner (the 360° viewer); only the piece's own motion runs.
+      this.jewel.update(t, dt);
+      return;
+    }
     const p = this.present;
     this.angle += dt * this.speed * this.speedBoost;
     if (p.axis === 'y') this.spin.rotation.y = this.angle;
@@ -207,37 +212,84 @@ export class ViewManager {
   }
 }
 
-/** Large interactive viewer (product modal) with its own renderer. */
+/* ------------------------------------------------------------ 360° view */
+
+// Where each piece starts in the 360° view: yaw turns the turntable, pitch
+// raises the camera (radians).
+const VIEW360 = {
+  solitaire: { yaw: 0.5, pitch: 0.2 },
+  halo: { yaw: 0.5, pitch: 0.2 },
+  studs: { yaw: 0.3, pitch: 0.1 },
+  jhumka: { yaw: 0.35, pitch: 0.06 },
+  pendant: { yaw: 0.25, pitch: 0.06 },
+  kada: { yaw: 0.7, pitch: 0.38 },
+};
+const PRESETS360 = {
+  front: { yaw: 0 },
+  side: { yaw: Math.PI / 2 },
+  back: { yaw: Math.PI },
+  top: { pitch: 1.3 },
+};
+const TAU = Math.PI * 2;
+const PITCH_MIN = -1.15;
+const PITCH_MAX = 1.42;
+const ZOOM_MIN = 0.45;
+const ZOOM_MAX = 1.5;
+const SPIN = TAU / 14; // one turn in 14 s
+const IDLE = 2.6; // s after the last touch before the turntable resumes
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+/** The angle equal to `a` (mod a turn) that is nearest to `ref`. */
+const nearest = (a, ref) => a + Math.round((ref - a) / TAU) * TAU;
+
+/**
+ * The product modal's 360° viewer: the piece stands on a turntable under
+ * fixed studio lights (so its sparkle moves as it turns) and the camera
+ * can rise above or dip below it. Drag (with momentum), the angle dial,
+ * the preset views, the arrow keys, pinch and the wheel all drive it; the
+ * turntable spins on its own whenever it is left alone.
+ */
 export class Viewer {
-  constructor(container) {
+  constructor(container, ui = {}) {
     this.container = container;
+    this.ui = ui;
     this.canvas = document.createElement('canvas');
     container.appendChild(this.canvas);
     this.renderer = createRenderer(this.canvas);
     this.timer = new THREE.Timer();
     this.ps = null;
     this.running = false;
+    this.pointers = new Map();
+    this.playing = !reduceMotion;
     this._loop = this._loop.bind(this);
     this.ro = new ResizeObserver(() => this._resize());
     this.ro.observe(container);
+    this._bindInput();
+    this._bindUi();
   }
 
   show(spec, metal) {
     this.ps?.dispose();
-    this.controls?.dispose();
-    this.ps = new ProductScene(spec, { metal, fov: 26 });
+    this.ps = new ProductScene(spec, { metal, fov: 26, spread: true });
     const ps = this.ps;
-    this.controls = new OrbitControls(ps.camera, this.canvas);
-    this.controls.enableDamping = true;
-    this.controls.enablePan = false;
-    this.controls.minDistance = ps.baseDistance * 0.45;
-    this.controls.maxDistance = ps.baseDistance * 1.6;
-    this.controls.autoRotate = !reduceMotion && !ps.present.axis;
-    this.controls.autoRotateSpeed = 1.2;
-    this.controls.addEventListener('start', () => {
-      ps.speed = 0;
-      this.controls.autoRotate = false;
-    });
+    ps.manual = true;
+    // Stand the piece upright on the turntable and stop its showcase idling.
+    ps.jewel.animate = null;
+    ps.tilt.rotation.set(0, 0, 0);
+    ps.spin.rotation.set(0, 0, 0);
+    // Jhumka bells swing on their hinges as the turntable moves them.
+    this.sways = (ps.jewel.parts.pieces || []).map((parts) => new JhumkaSway(parts));
+    this.home = VIEW360[spec.model] || { yaw: 0, pitch: 0.15 };
+    this.yaw = this.home.yaw;
+    this.pitch = this.home.pitch;
+    this.zoom = 1;
+    this.vYaw = 0;
+    this.vPitch = 0;
+    this.spinV = 0;
+    this.goal = null;
+    this.idle = IDLE; // start turning straight away
+    this.pointers.clear();
+    this._setPlaying(!reduceMotion);
+    this.container.setAttribute('aria-label', `360° view of the ${spec.name}. Drag, or use the arrow keys, to turn it.`);
     this._resize();
     if (!this.running) {
       this.running = true;
@@ -254,15 +306,198 @@ export class Viewer {
     this.running = false;
   }
 
+  /** Turn to a preset ('front' | 'side' | 'back' | 'top') or home. */
+  view(name) {
+    const p = name === 'home' ? this.home : PRESETS360[name];
+    if (!p) return;
+    const yaw = p.yaw ?? this.yaw;
+    const pitch = p.pitch ?? (name === 'top' ? this.pitch : clamp(this.home.pitch, 0, 0.25));
+    this.goal = { yaw: nearest(yaw, this.yaw), pitch, zoom: name === 'home' ? 1 : this.zoom };
+    this.vYaw = this.vPitch = 0;
+    this._touch();
+  }
+
+  _touch() {
+    this.idle = 0;
+    this.spinV = 0;
+  }
+
+  _setPlaying(on) {
+    this.playing = on;
+    const b = this.ui.play;
+    if (b) {
+      b.setAttribute('aria-pressed', String(on));
+      b.setAttribute('aria-label', on ? 'Pause the turntable' : 'Turn the piece automatically');
+    }
+  }
+
+  _bindUi() {
+    const { play, angle, views } = this.ui;
+    play?.addEventListener('click', () => {
+      this._setPlaying(!this.playing);
+      if (this.playing) this.idle = IDLE;
+    });
+    // While the dial is held, it drives the turntable rather than follows it.
+    angle?.addEventListener('pointerdown', () => (this.scrubbing = true));
+    for (const ev of ['pointerup', 'pointercancel', 'change', 'blur']) angle?.addEventListener(ev, () => (this.scrubbing = false));
+    angle?.addEventListener('input', () => {
+      this.yaw = nearest((parseFloat(angle.value) * Math.PI) / 180, this.yaw);
+      this.goal = null;
+      this.vYaw = 0;
+      this._touch();
+    });
+    views?.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-v360-view]');
+      if (b) this.view(b.dataset.v360View);
+    });
+  }
+
+  _bindInput() {
+    const c = this.canvas;
+    const turnPerPx = () => (TAU * 0.85) / Math.max(320, this.container.clientWidth);
+    const spread = () => {
+      const [a, b] = [...this.pointers.values()];
+      return Math.hypot(a.x - b.x, a.y - b.y) || 1;
+    };
+    c.addEventListener('pointerdown', (e) => {
+      if (e.button > 0) return;
+      c.setPointerCapture(e.pointerId);
+      this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, t: e.timeStamp });
+      this.vYaw = this.vPitch = 0;
+      this.goal = null;
+      if (this.pointers.size === 2) this.pinch = spread();
+      this._touch();
+    });
+    c.addEventListener('pointermove', (e) => {
+      const p = this.pointers.get(e.pointerId);
+      if (!p) return;
+      const dx = e.clientX - p.x;
+      const dy = e.clientY - p.y;
+      const dt = Math.max(0.008, (e.timeStamp - p.t) / 1000);
+      Object.assign(p, { x: e.clientX, y: e.clientY, t: e.timeStamp });
+      if (this.pointers.size === 1) {
+        const k = turnPerPx();
+        this.yaw += dx * k;
+        this.pitch = clamp(this.pitch + dy * k, PITCH_MIN, PITCH_MAX);
+        // Momentum: a smoothed estimate of how fast the hand was moving.
+        this.vYaw += ((dx * k) / dt - this.vYaw) * 0.5;
+        this.vPitch += ((dy * k) / dt - this.vPitch) * 0.5;
+      } else if (this.pointers.size === 2) {
+        const d = spread();
+        this.zoom = clamp((this.zoom * this.pinch) / d, ZOOM_MIN, ZOOM_MAX);
+        this.pinch = d;
+      }
+      this._touch();
+    });
+    const up = (e) => {
+      const p = this.pointers.get(e.pointerId);
+      if (!p) return;
+      this.pointers.delete(e.pointerId);
+      // Held still before letting go: no flick.
+      if (e.timeStamp - p.t > 90 || this.pointers.size) this.vYaw = this.vPitch = 0;
+      this._touch();
+    };
+    c.addEventListener('pointerup', up);
+    c.addEventListener('pointercancel', up);
+    c.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        this.zoom = clamp(this.zoom * Math.exp(e.deltaY * 0.0012), ZOOM_MIN, ZOOM_MAX);
+        this._touch();
+      },
+      { passive: false },
+    );
+    c.addEventListener('dblclick', () => this.view('home'));
+    this.container.addEventListener('keydown', (e) => {
+      if (e.target !== this.container) return;
+      const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      if (step) {
+        e.preventDefault();
+        this.goal = {
+          yaw: (this.goal?.yaw ?? this.yaw) + step[0] * (Math.PI / 12),
+          pitch: clamp((this.goal?.pitch ?? this.pitch) + step[1] * 0.18, PITCH_MIN, PITCH_MAX),
+          zoom: this.zoom,
+        };
+        this._touch();
+      } else if (e.key === '+' || e.key === '=' || e.key === '-') {
+        this.zoom = clamp(this.zoom * (e.key === '-' ? 1.15 : 1 / 1.15), ZOOM_MIN, ZOOM_MAX);
+        this._touch();
+      } else if (e.key === ' ' || e.key === 'Enter') {
+        e.preventDefault();
+        this.ui.play?.click();
+      } else if (e.key === 'Home' || e.key === '0') {
+        this.view('home');
+      }
+    });
+  }
+
   _resize() {
     const w = this.container.clientWidth;
     const h = this.container.clientHeight;
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
-    if (this.ps) {
-      this.ps.camera.aspect = w / h;
-      this.ps.camera.updateProjectionMatrix();
+    // The free area between the badge and the controls, where the piece is framed.
+    const box = this.container.getBoundingClientRect();
+    // (The badge is a small corner label: the piece may pass behind it.)
+    const top = this.ui.top ? Math.max(0, this.ui.top.getBoundingClientRect().bottom - box.top) * 0.4 : 0;
+    const bottom = this.ui.bottom ? Math.max(0, box.bottom - this.ui.bottom.getBoundingClientRect().top) : 0;
+    this.frame = { w, h, top, bottom };
+  }
+
+  _step(dt) {
+    this.idle += dt;
+    if (this.goal) {
+      // Glide to a preset.
+      const k = 1 - Math.exp(-dt * 7);
+      this.yaw += (this.goal.yaw - this.yaw) * k;
+      this.pitch += (this.goal.pitch - this.pitch) * k;
+      this.zoom += (this.goal.zoom - this.zoom) * k;
+      if (Math.abs(this.goal.yaw - this.yaw) + Math.abs(this.goal.pitch - this.pitch) < 1e-3) this.goal = null;
+    } else if (!this.pointers.size) {
+      // Let go with momentum, slowing like a well-oiled turntable.
+      this.yaw += this.vYaw * dt;
+      this.pitch = clamp(this.pitch + this.vPitch * dt, PITCH_MIN, PITCH_MAX);
+      const f = Math.exp(-dt * 3.2);
+      this.vYaw *= f;
+      this.vPitch *= f;
+      if (this.playing && this.idle > IDLE) {
+        this.spinV += (SPIN - this.spinV) * (1 - Math.exp(-dt * 1.4));
+        this.yaw += this.spinV * dt;
+      }
     }
+  }
+
+  _apply() {
+    const ps = this.ps;
+    // A pair of earrings turns side by side, each on its own spot.
+    const turn = ps.jewel.parts.turn;
+    if (turn) for (const { obj, rest } of turn) obj.rotation.y = rest + this.yaw;
+    else ps.tilt.rotation.set(0, this.yaw, 0);
+    const { w = 1, h = 1, top = 0, bottom = 0 } = this.frame || {};
+    const cam = ps.camera;
+    cam.aspect = w / h;
+    // Fit the piece into the free area (narrow and short stages pull back).
+    const free = Math.max(h * 0.45, h - top - bottom);
+    const fit = clamp(Math.max(h / free, h / w), 1, 2.2);
+    const dist = ps.baseDistance * fit * this.zoom;
+    cam.position.set(0, Math.sin(this.pitch) * dist, Math.cos(this.pitch) * dist);
+    cam.lookAt(0, 0, 0);
+    cam.near = ps.radius * 0.05;
+    // ... and centre it there rather than behind the controls.
+    const shift = Math.round((bottom - top) / 2);
+    if (shift) cam.setViewOffset(w, h, 0, shift, w, h);
+    else cam.clearViewOffset();
+    cam.updateProjectionMatrix();
+
+    const { angle, deg } = this.ui;
+    const d = Math.round(((((this.yaw * 180) / Math.PI) % 360) + 360) % 360) % 360;
+    if (angle && !this.scrubbing) angle.value = String(d);
+    if (deg && this._deg !== d) {
+      this._deg = d;
+      deg.textContent = `${d}°`;
+    }
+    if (angle) angle.style.setProperty('--p', `${(d / 360) * 100}%`);
   }
 
   _loop(now) {
@@ -272,8 +507,10 @@ export class Viewer {
     const dt = Math.min(this.timer.getDelta(), 0.05);
     const t = this.timer.getElapsed();
     if (!this.ps) return;
+    this._step(dt);
+    this._apply();
     this.ps.update(t, dt);
-    this.controls.update(dt);
+    for (const s of this.sways) s.step(dt);
     this.renderer.render(this.ps.scene, this.ps.camera);
   }
 }

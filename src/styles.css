@@ -15,7 +15,8 @@
   --line: rgba(36, 31, 26, 0.13);
   --line-light: rgba(248, 244, 238, 0.14);
   --serif: 'Cormorant Garamond', 'Cormorant', Georgia, 'Times New Roman', serif;
-  --sans: 'Jost', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+  --sans: 'Spectral', 'Iowan Old Style', Georgia, serif;
+  --label: 'Marcellus', 'Optima', 'Candara', 'Segoe UI', sans-serif;
   --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
   --nav-h: 76px;
   --radius: 2px;
@@ -102,7 +103,7 @@ p {
 
 /* ───────────────────────────────────────────── type */
 .eyebrow {
-  font-family: var(--sans);
+  font-family: var(--label);
   font-weight: 500;
   font-size: 0.7rem;
   letter-spacing: 0.3em;
@@ -177,6 +178,7 @@ p {
 .label {
   font-size: 0.72rem;
   letter-spacing: 0.2em;
+  font-family: var(--label);
   text-transform: uppercase;
   font-weight: 500;
   color: var(--muted);
@@ -194,7 +196,7 @@ p {
   padding: var(--pad-y) var(--pad-x);
   border: 1px solid transparent;
   border-radius: var(--radius);
-  font-family: var(--sans);
+  font-family: var(--label);
   font-weight: 500;
   font-size: 0.74rem;
   letter-spacing: 0.22em;
@@ -269,6 +271,7 @@ p {
   font-size: 0.74rem;
   font-weight: 500;
   letter-spacing: 0.2em;
+  font-family: var(--label);
   text-transform: uppercase;
   color: var(--gold-3);
   border-bottom: 1px solid currentColor;
@@ -388,6 +391,7 @@ p {
   font-size: 0.74rem;
   font-weight: 400;
   letter-spacing: 0.22em;
+  font-family: var(--label);
   text-transform: uppercase;
 }
 .nav__links a::after {
@@ -481,6 +485,7 @@ p {
   gap: 0.6rem 2rem;
   font-size: 0.72rem;
   letter-spacing: 0.2em;
+  font-family: var(--label);
   text-transform: uppercase;
   color: rgba(248, 244, 238, 0.55);
 }
@@ -507,30 +512,6 @@ p {
   position: absolute;
   inset: 0;
 }
-.hero__orbit {
-  position: absolute;
-  inset: 9%;
-  border-radius: 50%;
-  border: 1px solid rgba(217, 191, 142, 0.18);
-  animation: spin 60s linear infinite;
-}
-.hero__orbit::before {
-  content: '';
-  position: absolute;
-  inset: 9%;
-  border-radius: 50%;
-  border: 1px dashed rgba(217, 191, 142, 0.1);
-}
-.hero__orbit span {
-  position: absolute;
-  top: -4px;
-  left: 50%;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--gold-2);
-  box-shadow: 0 0 14px 2px rgba(217, 191, 142, 0.6);
-}
 .hero__caption {
   position: absolute;
   left: 50%;
@@ -552,9 +533,15 @@ p {
 .hero__caption-meta {
   font-size: 0.7rem;
   letter-spacing: 0.22em;
+  font-family: var(--label);
   text-transform: uppercase;
   color: rgba(248, 244, 238, 0.5);
   margin-bottom: 0.6rem;
+}
+.hero__links {
+  display: flex;
+  gap: 1.6rem;
+  justify-content: center;
 }
 .hero__scroll {
   position: absolute;
@@ -661,6 +648,7 @@ p {
   background: transparent;
   font-size: 0.72rem;
   letter-spacing: 0.18em;
+  font-family: var(--label);
   text-transform: uppercase;
   font-weight: 400;
   color: var(--muted);
@@ -724,6 +712,7 @@ p {
   border: 1px solid rgba(184, 145, 90, 0.35);
   font-size: 0.62rem;
   letter-spacing: 0.18em;
+  font-family: var(--label);
   text-transform: uppercase;
   font-weight: 500;
   color: var(--gold-3);
@@ -736,6 +725,37 @@ p {
   background: #c58b3f;
   box-shadow: 0 0 0 3px rgba(197, 139, 63, 0.2);
 }
+.card__360 {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.65rem 0.3rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px solid rgba(184, 145, 90, 0.35);
+  font-family: var(--label);
+  font-size: 0.66rem;
+  letter-spacing: 0.12em;
+  color: var(--gold-3);
+  transition: background 0.3s var(--ease), color 0.3s var(--ease);
+}
+.card__360 svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.card__stage:hover .card__360,
+.card__stage:focus-visible .card__360 {
+  background: var(--ink);
+  color: var(--gold-2);
+}
 .card__body {
   display: flex;
   flex-direction: column;
@@ -747,6 +767,7 @@ p {
   font-size: 0.66rem;
   font-weight: 500;
   letter-spacing: 0.24em;
+  font-family: var(--label);
   text-transform: uppercase;
   color: var(--gold-3);
 }
@@ -785,6 +806,7 @@ p {
   font-size: 0.66rem;
   font-weight: 500;
   letter-spacing: 0.18em;
+  font-family: var(--label);
   text-transform: uppercase;
   transition: all 0.35s var(--ease);
 }
@@ -854,6 +876,7 @@ p {
   border: 1px solid rgba(217, 191, 142, 0.35);
   font-size: 0.62rem;
   letter-spacing: 0.22em;
+  font-family: var(--label);
   text-transform: uppercase;
   color: var(--gold-2);
   z-index: 6;
@@ -974,6 +997,7 @@ p {
 .visit__details dt {
   font-size: 0.7rem;
   letter-spacing: 0.22em;
+  font-family: var(--label);
   text-transform: uppercase;
   color: var(--muted);
   font-weight: 500;
@@ -1001,6 +1025,7 @@ p {
 .field label {
   font-size: 0.68rem;
   letter-spacing: 0.22em;
+  font-family: var(--label);
   text-transform: uppercase;
   font-weight: 500;
   color: var(--muted);
@@ -1133,18 +1158,182 @@ p {
   width: 100%;
   height: 100%;
 }
-.pmodal__hintline {
+.pmodal__stage:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: -2px;
+}
+.v360-badge {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 1.2rem;
-  text-align: center;
-  font-size: 0.66rem;
-  letter-spacing: 0.22em;
+  top: 1.1rem;
+  left: 1.2rem;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-family: var(--label);
+  font-size: 0.8rem;
+  letter-spacing: 0.14em;
+  color: var(--gold-3);
+  pointer-events: none;
+}
+.v360-badge svg {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.v360-badge__hint {
+  margin-left: 0.4rem;
+  padding-left: 0.85rem;
+  border-left: 1px solid var(--line);
+  font-size: 0.62rem;
+  letter-spacing: 0.2em;
   text-transform: uppercase;
   color: var(--muted);
-  pointer-events: none;
+}
+.v360 {
+  position: absolute;
+  left: 50%;
+  bottom: 1.1rem;
   z-index: 1;
+  transform: translateX(-50%);
+  width: min(460px, calc(100% - 2rem));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  touch-action: manipulation;
+}
+.v360__views {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.2rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.v360__views button {
+  padding: 0.4rem 0.85rem;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  font-family: var(--label);
+  font-size: 0.62rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--text);
+  cursor: pointer;
+  transition: background 0.25s var(--ease), color 0.25s var(--ease);
+}
+.v360__views button:hover,
+.v360__views button:focus-visible {
+  background: var(--ink);
+  color: var(--paper);
+}
+.v360__bar {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  width: 100%;
+  padding: 0.35rem 1rem 0.35rem 0.35rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 10px 30px -18px rgba(36, 31, 26, 0.45);
+}
+.v360__play {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--gold-2);
+  cursor: pointer;
+}
+.v360__play svg {
+  grid-area: 1 / 1;
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.v360__play[aria-pressed='true'] .i-play,
+.v360__play[aria-pressed='false'] .i-pause {
+  display: none;
+}
+.v360__dial {
+  --p: 0%;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 22px;
+  margin: 0;
+  background: transparent;
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+}
+.v360__dial::-webkit-slider-runnable-track {
+  height: 2px;
+  border-radius: 2px;
+  background:
+    linear-gradient(var(--gold), var(--gold)) 0 / var(--p) 100% no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 calc(25% - 1px), rgba(36, 31, 26, 0.35) calc(25% - 1px) 25%),
+    rgba(36, 31, 26, 0.16);
+}
+.v360__dial::-moz-range-track {
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(36, 31, 26, 0.16);
+}
+.v360__dial::-moz-range-progress {
+  height: 2px;
+  background: var(--gold);
+}
+.v360__dial::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -7px;
+  border-radius: 50%;
+  background: var(--paper);
+  border: 1.5px solid var(--gold-3);
+  box-shadow: 0 2px 6px rgba(36, 31, 26, 0.25);
+}
+.v360__dial::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--paper);
+  border: 1.5px solid var(--gold-3);
+}
+.v360__dial:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+.v360__deg {
+  flex: none;
+  width: 3.2ch;
+  font-family: var(--serif);
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums lining-nums;
+  text-align: right;
+  color: var(--text);
 }
 .pmodal__info {
   --pm-pad: clamp(1.6rem, 3.4vw, 3rem);
@@ -1232,6 +1421,11 @@ p {
   gap: 0.8rem;
   margin: 2rem 0 1.1rem;
 }
+.pmodal__actions .btn {
+  flex: 1 1 auto;
+  --pad-x: 1.3rem;
+  letter-spacing: 0.17em;
+}
 
 /* ───────────────────────────────────────────── try-on studio */
 .studio {
@@ -1267,6 +1461,12 @@ p {
 .studio__video {
   object-fit: cover;
   transform: scaleX(-1);
+}
+.studio__gl {
+  touch-action: none;
+}
+.studio.is-adjusting .studio__gl {
+  cursor: grabbing;
 }
 .studio__photo {
   object-fit: contain;
@@ -1317,6 +1517,7 @@ p {
 .studio__title span {
   font-size: 0.62rem;
   letter-spacing: 0.26em;
+  font-family: var(--label);
   text-transform: uppercase;
   color: var(--gold-2);
 }
@@ -1341,6 +1542,7 @@ p {
   border-radius: 999px;
   font-size: 0.66rem;
   letter-spacing: 0.18em;
+  font-family: var(--label);
   text-transform: uppercase;
   font-weight: 500;
   color: rgba(255, 255, 255, 0.75);
@@ -1453,6 +1655,7 @@ p {
   min-width: 0;
   font-size: 0.62rem;
   letter-spacing: 0.22em;
+  font-family: var(--label);
   text-transform: uppercase;
   color: rgba(255, 255, 255, 0.7);
 }
@@ -1743,7 +1946,7 @@ p {
   }
   .pmodal__inner {
     grid-template-columns: 1fr;
-    grid-template-rows: 46% 1fr;
+    grid-template-rows: 52% 1fr;
   }
   .pmodal__info {
     padding-top: 1.8rem;
@@ -1810,6 +2013,23 @@ p {
   }
   .hide-sm {
     display: none;
+  }
+  .v360 {
+    bottom: 0.7rem;
+    gap: 0.45rem;
+  }
+  .v360__views button {
+    padding: 0.38rem 0.7rem;
+  }
+  .v360-badge {
+    top: 0.9rem;
+    left: 1rem;
+  }
+  .v360-badge__hint {
+    display: none;
+  }
+  .hero__links {
+    gap: 1.2rem;
   }
   .studio__bottom {
     padding-top: 2.4rem;

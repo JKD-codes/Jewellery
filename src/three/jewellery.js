@@ -280,7 +280,7 @@ function studPiece(j, parent) {
   return g;
 }
 
-function buildStuds(j, { single }) {
+function buildStuds(j, { single, spread }) {
   if (single) {
     const p = studPiece(j, j.root);
     j.parts.post = p.userData.post;
@@ -294,10 +294,16 @@ function buildStuds(j, { single }) {
   j.root.add(pa, pb);
   pa.add(a);
   pb.add(b);
-  pa.position.set(-4.6, 0, 0);
-  pb.position.set(4.6, 0, 0);
+  const gap = spread ? 7.5 : 4.6;
+  pa.position.set(-gap, 0, 0);
+  pb.position.set(gap, 0, 0);
   pa.rotation.y = 0.28;
   pb.rotation.y = -0.28;
+  // Each turns on its own spot in the 360° view.
+  j.parts.turn = [
+    { obj: pa, rest: 0.28 },
+    { obj: pb, rest: -0.28 },
+  ];
   j.animate = (t) => {
     pa.rotation.y = 0.28 + Math.sin(t * 0.9) * 0.35;
     pb.rotation.y = -0.28 + Math.sin(t * 0.9 + 1.2) * 0.35;
@@ -474,7 +480,7 @@ function jhumkaPiece(j) {
   return piece;
 }
 
-function buildJhumka(j, { single }) {
+function buildJhumka(j, { single, spread }) {
   if (single) {
     const p = jhumkaPiece(j);
     j.root.add(p);
@@ -485,11 +491,17 @@ function buildJhumka(j, { single }) {
   }
   const a = jhumkaPiece(j);
   const b = jhumkaPiece(j);
-  a.position.x = -13;
-  b.position.x = 13;
+  const gap = spread ? 16.5 : 13;
+  a.position.x = -gap;
+  b.position.x = gap;
   a.rotation.y = 0.35;
   b.rotation.y = -0.35;
   j.root.add(a, b);
+  j.parts.pieces = [a.userData, b.userData];
+  j.parts.turn = [
+    { obj: a, rest: 0.35 },
+    { obj: b, rest: -0.35 },
+  ];
   const da = a.userData.drop;
   const db = b.userData.drop;
   j.animate = (t) => {
@@ -697,10 +709,11 @@ const BUILDERS = {
 
 /**
  * @param {object} spec  product entry from config.js
- * @param {{single?: boolean, metal?: string}} opts  single = one earring (try-on)
+ * @param {{single?: boolean, spread?: boolean, metal?: string}} opts
+ *   single = one earring (try-on); spread = a pair set further apart (360° view)
  */
 export function buildJewel(spec, opts = {}) {
   const j = new Jewel({ ...spec, metal: opts.metal || spec.metal, env: opts.env || 'light' });
-  BUILDERS[spec.model](j, { single: !!opts.single });
+  BUILDERS[spec.model](j, { single: !!opts.single, spread: !!opts.spread });
   return j;
 }

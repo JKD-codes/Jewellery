@@ -200,3 +200,62 @@ export class Swing {
     return this.dir;
   }
 }
+
+const DOWN = new THREE.Vector3(0, -1, 0);
+const _wp = new THREE.Vector3();
+const _wr = new THREE.Vector3();
+const _wd = new THREE.Vector3();
+const _wq = new THREE.Quaternion();
+const _wqi = new THREE.Quaternion();
+
+/**
+ * The moving parts of one jhumka (see jhumkaPiece in jewellery.js): the
+ * bell on its hinge, the pearl clapper inside it and the rim pearls on
+ * their jump rings. Each is a pendulum driven by the real motion of the
+ * part it hangs from, so whatever moves the earring (a head in the try-on,
+ * a turntable in the 360° view) makes it swing.
+ */
+export class JhumkaSway {
+  constructor(parts) {
+    this.parts = parts;
+    // Bell on its hinge (~19 mm equivalent pendulum, ~3.6 Hz), settling in
+    // about a second like a real one hooked through a lobe.
+    this.swing = new Swing({ length: 19, damping: 3.2, limit: 0.75 });
+    // Pearl clapper inside the bell, stopped by the rim.
+    this.clapper = parts.clapper ? new Swing({ length: 15.7, damping: 3, limit: 0.32 }) : null;
+    // Tiny pearls on jump rings: quick, short jiggle.
+    this.pearls = parts.hangPearls ? new Swing({ length: 2.1, damping: 14, limit: 0.5 }) : null;
+  }
+
+  reset() {
+    this.swing.reset();
+    this.clapper?.reset();
+    this.pearls?.reset();
+  }
+
+  /** Advance by dt seconds. `mm`: millimetres per world unit. */
+  step(dt, mm = 1) {
+    const { drop: hinge, bell, clapper, hangPearls, pearlPivot } = this.parts;
+    // Bell: hangs from its hinge, driven by the hinge's real motion.
+    hinge.parent.getWorldQuaternion(_wq);
+    const rest = _wr.copy(DOWN).applyQuaternion(_wq);
+    hinge.getWorldPosition(_wp).multiplyScalar(mm);
+    const dir = this.swing.step(dt, _wp, rest);
+    hinge.quaternion.setFromUnitVectors(DOWN, _wd.copy(dir).applyQuaternion(_wqi.copy(_wq).invert()));
+
+    // Pieces inside the bell react to the bell's own motion.
+    bell.getWorldQuaternion(_wq);
+    _wqi.copy(_wq).invert();
+    rest.copy(DOWN).applyQuaternion(_wq);
+    if (this.clapper) {
+      clapper.getWorldPosition(_wp).multiplyScalar(mm);
+      const dc = this.clapper.step(dt, _wp, rest);
+      clapper.quaternion.setFromUnitVectors(DOWN, _wd.copy(dc).applyQuaternion(_wqi));
+    }
+    if (this.pearls) {
+      bell.localToWorld(_wp.copy(pearlPivot)).multiplyScalar(mm);
+      const dp = this.pearls.step(dt, _wp, rest);
+      hangPearls(_wd.copy(dp).applyQuaternion(_wqi));
+    }
+  }
+}

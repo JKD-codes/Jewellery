@@ -16,7 +16,8 @@ const MODELS = {
 const CLASSES = { face: FaceLandmarker, hand: HandLandmarker, pose: PoseLandmarker };
 
 const EXTRA = {
-  face: { numFaces: 1, minFaceDetectionConfidence: 0.5, minTrackingConfidence: 0.5 },
+  // The transformation matrix is the head's full 3D pose (see FaceAnchor).
+  face: { numFaces: 1, minFaceDetectionConfidence: 0.5, minTrackingConfidence: 0.5, outputFacialTransformationMatrixes: true },
   // Two, so the piece can stay on the hand being shown: on a portrait phone
   // the camera sees well past the screen's edges (see HandAnchor._pick).
   hand: { numHands: 2, minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5 },

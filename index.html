@@ -16,7 +16,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400;1,500&family=Jost:wght@300;400;500&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400;1,500&family=Marcellus&family=Spectral:ital,wght@0,300;0,400;0,500;1,300&display=swap"
       rel="stylesheet"
     />
   </head>
@@ -68,12 +68,14 @@
             </ul>
           </div>
           <div class="hero__visual">
-            <div class="hero__orbit" aria-hidden="true"><span></span></div>
             <div class="hero__stage" data-hero-stage></div>
             <div class="hero__caption">
               <span class="hero__caption-name" data-hero-name></span>
               <span class="hero__caption-meta" data-hero-meta></span>
-              <button class="link-arrow link-arrow--light" type="button" data-hero-try>Try this on <span>→</span></button>
+              <div class="hero__links">
+                <button class="link-arrow link-arrow--light" type="button" data-hero-try>Try this on <span>→</span></button>
+                <button class="link-arrow link-arrow--light" type="button" data-hero-360>360° view</button>
+              </div>
             </div>
           </div>
         </div>
@@ -271,11 +273,30 @@
     <!-- ─────────────────────────── Product modal ─────────────────────────── -->
     <dialog class="pmodal" data-pmodal aria-labelledby="pm-name">
       <div class="pmodal__inner">
-        <div class="pmodal__stage" data-pm-stage>
-          <p class="pmodal__hintline">Drag to turn · Pinch or scroll to zoom</p>
+        <div class="pmodal__stage" data-pm-stage tabindex="0" role="group" aria-roledescription="360° viewer">
+          <p class="v360-badge" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M7.6 17C4.3 16.3 2 14.8 2 13c0-2.5 4.5-4.5 10-4.5S22 10.5 22 13c0 1.9-2.8 3.6-6.8 4.2" /><path d="m12.6 15.2 2.6 2-2.6 2.2" /></svg>
+            <span>360°</span><span class="v360-badge__hint">Drag to turn · Pinch to zoom</span>
+          </p>
+          <div class="v360">
+            <div class="v360__views" role="group" aria-label="Viewing angle" data-v360-views>
+              <button type="button" data-v360-view="front">Front</button>
+              <button type="button" data-v360-view="side">Side</button>
+              <button type="button" data-v360-view="back">Back</button>
+              <button type="button" data-v360-view="top">Top</button>
+            </div>
+            <div class="v360__bar">
+              <button class="v360__play" type="button" aria-pressed="true" aria-label="Pause the turntable" data-v360-play>
+                <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5v11M15 6.5v11" /></svg>
+                <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 6.2v11.6L18 12z" /></svg>
+              </button>
+              <input class="v360__dial" type="range" min="0" max="359" step="1" value="0" aria-label="Turn the piece (degrees)" data-v360-angle />
+              <output class="v360__deg" aria-hidden="true" data-v360-deg>0°</output>
+            </div>
+          </div>
         </div>
         <div class="pmodal__info">
-          <button class="icon-btn pmodal__close" type="button" aria-label="Close" data-pm-close>
+          <button class="icon-btn pmodal__close" type="button" aria-label="Close" data-pm-close autofocus>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
           <p class="eyebrow" data-pm-kind></p>
@@ -289,7 +310,7 @@
           <dl class="specs" data-pm-specs></dl>
           <div class="pmodal__actions">
             <button class="btn btn--gold" type="button" data-pm-try>Try it on</button>
-            <a class="btn btn--ghost" data-pm-enquire target="_blank" rel="noopener">Enquire<span class="hide-sm">&nbsp;on WhatsApp</span></a>
+            <a class="btn btn--ghost" data-pm-enquire target="_blank" rel="noopener">Enquire<span class="hide-sm"> on WhatsApp</span></a>
           </div>
           <p class="fine">Prices are indicative and change with the gold rate and stone selection.</p>
         </div>

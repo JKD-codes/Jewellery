@@ -14,6 +14,7 @@ const ICONS = {
   body: '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="13" r="7"/><path d="M19 20v5M29 20v5M6 44c1-10 6-15 18-15s17 5 18 15"/><path d="M17 27c2 6 4 9 7 9s5-3 7-9"/></svg>',
   tryon:
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3.2"/></svg>',
+  spin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.6 17C4.3 16.3 2 14.8 2 13c0-2.5 4.5-4.5 10-4.5S22 10.5 22 13c0 1.9-2.8 3.6-6.8 4.2"/><path d="m12.6 15.2 2.6 2-2.6 2.2"/></svg>',
 };
 
 /* ─────────────────────────────────────────── brand & static content */
@@ -75,8 +76,9 @@ const grid = $('[data-grid]');
 grid.innerHTML = PRODUCTS.map(
   (p, i) => `
   <article class="card reveal" style="--d:${(i % 3) * 0.08}s" data-id="${p.id}" data-category="${p.category}">
-    <button class="card__stage" type="button" data-open="${p.id}" aria-label="View ${p.name} in 3D">
+    <button class="card__stage" type="button" data-open="${p.id}" aria-label="View the ${p.name} in 360°">
       <span class="card__badge">Try-on</span>
+      <span class="card__360" aria-hidden="true">${ICONS.spin}360°</span>
     </button>
     <div class="card__body">
       <p class="card__kind">${p.kind}</p>
@@ -138,6 +140,7 @@ const heroSpec = PRODUCTS[0];
 $('[data-hero-name]').textContent = heroSpec.name;
 $('[data-hero-meta]').textContent = `${heroSpec.stone.split(' round')[0]} · ${METALS[heroSpec.metal].label}`;
 $('[data-hero-try]').addEventListener('click', () => openTryOn(heroSpec.id));
+$('[data-hero-360]').dataset.open = heroSpec.id;
 
 if (webglAvailable()) {
   views = new ViewManager($('#gl'));
@@ -176,7 +179,14 @@ function openProduct(id) {
   updateMetal(p.metal);
   modal.showModal();
   if (views) {
-    viewer ??= new Viewer($('[data-pm-stage]'));
+    viewer ??= new Viewer($('[data-pm-stage]'), {
+      play: $('[data-v360-play]'),
+      angle: $('[data-v360-angle]'),
+      deg: $('[data-v360-deg]'),
+      views: $('[data-v360-views]'),
+      top: $('.v360-badge'),
+      bottom: $('.v360'),
+    });
     viewer.show(p, p.metal);
   }
 }
@@ -200,7 +210,10 @@ $('[data-pm-close]').addEventListener('click', () => modal.close());
 modal.addEventListener('click', (e) => {
   if (e.target === modal) modal.close();
 });
-modal.addEventListener('close', () => viewer?.stop());
+// 'close' fires a moment later: the modal may already be open again.
+modal.addEventListener('close', () => {
+  if (!modal.open) viewer?.stop();
+});
 $('[data-pm-try]').addEventListener('click', () => openTryOn(current.spec.id));
 
 /* ─────────────────────────────────────────── try-on studio (lazy) */
