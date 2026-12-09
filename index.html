@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Aurelle · Fine Jewellery with Virtual Try-On</title>
+    <meta
+      name="description"
+      content="Explore handcrafted rings, earrings, necklaces and kadas in real-time 3D, then try them on live with your camera."
+    />
+    <meta name="theme-color" content="#12100e" />
+    <meta property="og:title" content="Aurelle · Fine Jewellery" />
+    <meta property="og:description" content="Explore our pieces in 3D and try them on live with your camera." />
+    <meta property="og:type" content="website" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400;1,500&family=Jost:wght@300;400;500&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <canvas id="gl" aria-hidden="true"></canvas>
+
+    <!-- ───────────────────────────── Navigation ───────────────────────────── -->
+    <header class="nav" data-nav>
+      <div class="container nav__inner">
+        <a class="logo" href="#top" aria-label="Home">
+          <svg class="logo__mark" viewBox="0 0 32 32" aria-hidden="true">
+            <path d="M9 6h14l6 7-13 14L3 13z" />
+            <path d="M3 13h26M9 6l4 7 3-7 3 7 4-7M13 13l3 14 3-14" />
+          </svg>
+          <span class="logo__word" data-brand="name">Aurelle</span>
+        </a>
+        <nav class="nav__links" data-menu>
+          <a href="#collection">Collection</a>
+          <a href="#try-on">Try-On</a>
+          <a href="#craft">Atelier</a>
+          <a href="#visit">Visit</a>
+          <button class="btn btn--gold btn--sm nav__cta" type="button" data-tryon>Try on live</button>
+        </nav>
+        <button class="nav__toggle" type="button" aria-label="Open menu" aria-expanded="false" data-menu-toggle>
+          <span></span><span></span>
+        </button>
+      </div>
+    </header>
+
+    <main>
+      <!-- ─────────────────────────────── Hero ─────────────────────────────── -->
+      <section class="hero" id="top">
+        <div class="container hero__grid">
+          <div class="hero__copy">
+            <p class="eyebrow eyebrow--gold reveal">Handcrafted fine jewellery</p>
+            <h1 class="display reveal">Brilliance,<br /><em>made personal.</em></h1>
+            <p class="lead lead--light reveal">
+              Turn every piece in 3D, then try it on with your camera. Rings, earrings, necklaces and kadas, right in your
+              browser.
+            </p>
+            <div class="hero__ctas reveal">
+              <button class="btn btn--gold" type="button" data-tryon>Try on live</button>
+              <a class="btn btn--ghost-light" href="#collection">Explore the collection</a>
+            </div>
+            <ul class="hero__features reveal">
+              <li>Real-time 3D</li>
+              <li>Live AR try-on</li>
+              <li>Private appointments</li>
+            </ul>
+          </div>
+          <div class="hero__visual">
+            <div class="hero__orbit" aria-hidden="true"><span></span></div>
+            <div class="hero__stage" data-hero-stage></div>
+            <div class="hero__caption">
+              <span class="hero__caption-name" data-hero-name></span>
+              <span class="hero__caption-meta" data-hero-meta></span>
+              <button class="link-arrow link-arrow--light" type="button" data-hero-try>Try this on <span>→</span></button>
+            </div>
+          </div>
+        </div>
+        <a class="hero__scroll" href="#collection" aria-label="Scroll to the collection"><span></span></a>
+      </section>
+
+      <div class="ribbon" aria-hidden="true">
+        <div class="ribbon__track">
+          <span>Bridal</span><i>✦</i><span>Solitaires</span><i>✦</i><span>Temple gold</span><i>✦</i><span>Diamond kadas</span
+          ><i>✦</i><span>Heirloom pearls</span><i>✦</i><span>Coloured stones</span><i>✦</i> <span>Bridal</span><i>✦</i
+          ><span>Solitaires</span><i>✦</i><span>Temple gold</span><i>✦</i><span>Diamond kadas</span><i>✦</i
+          ><span>Heirloom pearls</span><i>✦</i><span>Coloured stones</span><i>✦</i>
+        </div>
+      </div>
+
+      <!-- ──────────────────────────── Collection ──────────────────────────── -->
+      <section class="section collection" id="collection">
+        <div class="container">
+          <header class="section-head">
+            <div>
+              <p class="eyebrow reveal">The collection</p>
+              <h2 class="title reveal">Signature <em>pieces</em></h2>
+            </div>
+            <p class="section-head__text reveal">
+              A first edit of six pieces, each modelled in true-to-life 3D. Open any piece to turn it in your hand, or try
+              it on with your camera.
+            </p>
+          </header>
+          <div class="chips reveal" role="group" aria-label="Filter by category" data-filters></div>
+          <div class="grid" data-grid></div>
+        </div>
+      </section>
+
+      <!-- ───────────────────────────── Try-on ─────────────────────────────── -->
+      <section class="section tryon-feature" id="try-on">
+        <div class="container tryon-feature__grid">
+          <div class="tryon-feature__visual reveal">
+            <div class="mirror">
+              <div class="mirror__stage" data-mirror-stage></div>
+              <span class="mirror__tag">Live try-on</span>
+            </div>
+          </div>
+          <div class="tryon-feature__copy">
+            <p class="eyebrow eyebrow--gold reveal">Virtual try-on</p>
+            <h2 class="title title--light reveal">See it on you,<br /><em>before you visit.</em></h2>
+            <p class="lead lead--light reveal">
+              The try-on studio follows your hand, face or shoulders in real time and places each piece at true size, with
+              reflections that move as you do.
+            </p>
+            <ol class="steps">
+              <li class="reveal">
+                <span class="steps__icon" data-icon="hand"></span>
+                <div>
+                  <h3>Rings &amp; kadas</h3>
+                  <p>Show the back of your hand. The ring sits on your ring finger and turns with it.</p>
+                </div>
+              </li>
+              <li class="reveal">
+                <span class="steps__icon" data-icon="face"></span>
+                <div>
+                  <h3>Earrings</h3>
+                  <p>Face the camera with your hair tucked back. Jhumkas sway as you move your head.</p>
+                </div>
+              </li>
+              <li class="reveal">
+                <span class="steps__icon" data-icon="body"></span>
+                <div>
+                  <h3>Necklaces</h3>
+                  <p>Step back a little so your neck and shoulders are in view.</p>
+                </div>
+              </li>
+            </ol>
+            <div class="tryon-feature__cta reveal">
+              <button class="btn btn--gold" type="button" data-tryon>Open the try-on studio</button>
+              <p class="fine fine--light">Runs entirely on your device. Your camera feed is never uploaded or stored.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ───────────────────────────── Atelier ────────────────────────────── -->
+      <section class="section craft" id="craft">
+        <div class="container">
+          <header class="section-head section-head--center">
+            <p class="eyebrow reveal">The atelier</p>
+            <h2 class="title reveal">Made slowly, <em>to be kept.</em></h2>
+          </header>
+          <div class="pillars">
+            <article class="pillar reveal">
+              <span class="pillar__num">01</span>
+              <h3>Chosen by eye</h3>
+              <p>Every diamond and gemstone is picked for its life and colour, not only its grade on paper.</p>
+            </article>
+            <article class="pillar reveal">
+              <span class="pillar__num">02</span>
+              <h3>Set by hand</h3>
+              <p>Claws are raised, shaped and polished at the bench so each stone sits secure and open to the light.</p>
+            </article>
+            <article class="pillar reveal">
+              <span class="pillar__num">03</span>
+              <h3>Made to fit</h3>
+              <p>Ring sizes, chain lengths and kada sizes are adjusted for you when you visit.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- ────────────────────────────── Visit ─────────────────────────────── -->
+      <section class="section visit" id="visit">
+        <div class="container visit__grid">
+          <div class="visit__info">
+            <p class="eyebrow reveal">Visit us</p>
+            <h2 class="title reveal">Book a private <em>viewing.</em></h2>
+            <p class="lead reveal">
+              Tell us what you would like to see and we will have it ready for you, with sizes and alternatives to compare.
+            </p>
+            <dl class="visit__details reveal">
+              <div>
+                <dt>Boutique</dt>
+                <dd data-address></dd>
+              </div>
+              <div>
+                <dt>Hours</dt>
+                <dd data-hours></dd>
+              </div>
+              <div>
+                <dt>Call</dt>
+                <dd><a data-phone></a></dd>
+              </div>
+            </dl>
+            <a class="link-arrow reveal" data-maps target="_blank" rel="noopener">Get directions <span>→</span></a>
+          </div>
+          <form class="form reveal" data-appointment novalidate>
+            <div class="field">
+              <label for="f-name">Your name</label>
+              <input id="f-name" name="name" required autocomplete="name" />
+            </div>
+            <div class="field">
+              <label for="f-phone">Phone</label>
+              <input id="f-phone" name="phone" type="tel" required autocomplete="tel" inputmode="tel" />
+            </div>
+            <div class="field">
+              <label for="f-piece">Interested in</label>
+              <select id="f-piece" name="piece" data-piece-select>
+                <option value="">Just browsing</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="f-date">Preferred date</label>
+              <input id="f-date" name="date" type="date" />
+            </div>
+            <div class="field field--full">
+              <label for="f-note">Anything else?</label>
+              <textarea id="f-note" name="note" rows="3" placeholder="Ring size, occasion, budget…"></textarea>
+            </div>
+            <div class="field--full form__foot">
+              <button class="btn btn--dark" type="submit">Request on WhatsApp</button>
+              <p class="fine">Opens WhatsApp with your request filled in. Nothing is stored on this site.</p>
+            </div>
+          </form>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="container footer__grid">
+        <div>
+          <a class="logo logo--light" href="#top">
+            <svg class="logo__mark" viewBox="0 0 32 32" aria-hidden="true">
+              <path d="M9 6h14l6 7-13 14L3 13z" />
+              <path d="M3 13h26M9 6l4 7 3-7 3 7 4-7M13 13l3 14 3-14" />
+            </svg>
+            <span class="logo__word" data-brand="name">Aurelle</span>
+          </a>
+          <p class="footer__tag" data-brand="tagline"></p>
+        </div>
+        <nav class="footer__links" aria-label="Footer">
+          <a href="#collection">Collection</a>
+          <a href="#try-on">Virtual try-on</a>
+          <a href="#craft">Atelier</a>
+          <a href="#visit">Book a viewing</a>
+        </nav>
+        <div class="footer__links">
+          <a data-instagram target="_blank" rel="noopener">Instagram</a>
+          <a data-whatsapp target="_blank" rel="noopener">WhatsApp</a>
+          <a data-email></a>
+        </div>
+      </div>
+      <div class="container footer__base">
+        <p>© <span data-year></span> <span data-brand="name">Aurelle</span>. All rights reserved.</p>
+        <p>3D and try-on run on your device.</p>
+      </div>
+    </footer>
+
+    <!-- ─────────────────────────── Product modal ─────────────────────────── -->
+    <dialog class="pmodal" data-pmodal aria-labelledby="pm-name">
+      <div class="pmodal__inner">
+        <div class="pmodal__stage" data-pm-stage>
+          <p class="pmodal__hintline">Drag to turn · Pinch or scroll to zoom</p>
+        </div>
+        <div class="pmodal__info">
+          <button class="icon-btn pmodal__close" type="button" aria-label="Close" data-pm-close>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+          <p class="eyebrow" data-pm-kind></p>
+          <h2 class="pmodal__name" id="pm-name" data-pm-name></h2>
+          <p class="pmodal__price" data-pm-price></p>
+          <p class="pmodal__desc" data-pm-desc></p>
+          <div class="pmodal__metals">
+            <p class="label">Metal · <span data-pm-metal-name></span></p>
+            <div class="swatches" data-pm-metals></div>
+          </div>
+          <dl class="specs" data-pm-specs></dl>
+          <div class="pmodal__actions">
+            <button class="btn btn--gold" type="button" data-pm-try>Try it on</button>
+            <a class="btn btn--ghost" data-pm-enquire target="_blank" rel="noopener">Enquire on WhatsApp</a>
+          </div>
+          <p class="fine">Prices are indicative and change with the gold rate and stone selection.</p>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- ─────────────────────────── Try-on studio ─────────────────────────── -->
+    <div class="studio" data-studio role="dialog" aria-modal="true" aria-label="Virtual try-on studio" hidden>
+      <div class="studio__stage" data-stage>
+        <video class="studio__video" data-video playsinline muted autoplay></video>
+        <img class="studio__photo" data-photo alt="Your uploaded photo" hidden />
+        <canvas class="studio__gl" data-gl></canvas>
+        <div class="studio__hint" data-hint hidden>
+          <span class="studio__hint-icon" data-hint-icon></span>
+          <p data-hint-text></p>
+        </div>
+        <div class="studio__loader" data-loader hidden>
+          <span class="spinner"></span>
+          <p data-loader-text></p>
+        </div>
+        <div class="studio__error" data-error hidden>
+          <p data-error-text></p>
+          <div class="studio__error-actions">
+            <button class="btn btn--gold btn--sm" type="button" data-action="upload">Use a photo</button>
+            <button class="btn btn--ghost-light btn--sm" type="button" data-action="retry">Try camera again</button>
+          </div>
+        </div>
+      </div>
+
+      <header class="studio__top">
+        <button class="icon-btn icon-btn--glass" type="button" aria-label="Close try-on" data-action="close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+        <div class="studio__title">
+          <span data-product-kind></span>
+          <strong data-product-name></strong>
+        </div>
+        <div class="segmented" role="group" aria-label="Source">
+          <button type="button" data-mode="camera" aria-pressed="true">Live</button>
+          <button type="button" data-mode="photo" aria-pressed="false">Photo</button>
+        </div>
+      </header>
+      <p class="studio__status" data-status aria-live="polite"></p>
+
+      <div class="studio__bottom">
+        <div class="studio__controls">
+          <label class="studio__size">
+            <span>Size</span>
+            <input type="range" min="0.8" max="1.25" step="0.01" value="1" data-size aria-label="Adjust size" />
+          </label>
+          <button class="shutter" type="button" aria-label="Take a photo" data-action="capture"><span></span></button>
+          <span class="studio__privacy">On-device · nothing uploaded</span>
+        </div>
+        <div class="studio__dock" data-dock></div>
+      </div>
+
+      <input type="file" accept="image/*" data-file hidden />
+
+      <div class="studio__shot" data-shot hidden>
+        <img data-shot-img alt="Your try-on photo" />
+        <div class="studio__shot-actions">
+          <a class="btn btn--gold btn--sm" data-shot-save>Save photo</a>
+          <button class="btn btn--ghost-light btn--sm" type="button" data-shot-share hidden>Share</button>
+          <button class="btn btn--ghost-light btn--sm" type="button" data-shot-close>Back</button>
+        </div>
+      </div>
+    </div>
+
+    <noscript><p class="noscript">Please enable JavaScript to view the 3D collection and try-on.</p></noscript>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

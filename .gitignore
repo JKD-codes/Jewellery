@@ -1,0 +1,6 @@
+node_modules
+dist
+.vercel
+# generated from node_modules by scripts/copy-mediapipe.mjs
+public/mediapipe
+.DS_Store

@@ -1,0 +1,473 @@
+import * as THREE from 'three';
+import { BRAND } from '../config.js';
+import { addStudioLights, createRenderer } from '../three/stage.js';
+import { createAnchor, FrameMap } from './anchors.js';
+import { loadTracker, TRACKER_FOR } from './trackers.js';
+
+const HINTS = {
+  ring: 'Hold up the back of your hand, fingers slightly apart',
+  bangle: 'Show the back of your hand and wrist to the camera',
+  earring: 'Face the camera and tuck your hair behind your ears',
+  necklace: 'Step back so your neck and shoulders are in view',
+};
+
+const LOOKING = {
+  ring: 'Looking for your hand…',
+  bangle: 'Looking for your wrist…',
+  earring: 'Looking for your face…',
+  necklace: 'Looking for your shoulders…',
+};
+
+const ICONS = {
+  hand: '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M17 26V11a2.5 2.5 0 0 1 5 0v12M22 22V8a2.5 2.5 0 0 1 5 0v14M27 22V10a2.5 2.5 0 0 1 5 0v14M32 24v-8a2.5 2.5 0 0 1 5 0v13c0 8-5 14-13 14-5 0-8-2-11-6l-5-8a2.6 2.6 0 0 1 4.3-2.9L17 30"/></svg>',
+  face: '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M24 5c-8 0-13 6-13 15 0 10 6 19 13 19s13-9 13-19c0-9-5-15-13-15Z"/><path d="M11 21c-2 0-3 2-2.5 4s2 3.5 3.5 3.5M37 21c2 0 3 2 2.5 4S38 28.5 36.5 28.5"/><circle cx="10.5" cy="33" r="1.6"/><circle cx="37.5" cy="33" r="1.6"/></svg>',
+  body: '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="13" r="7"/><path d="M19 20v5M29 20v5M6 44c1-10 6-15 18-15s17 5 18 15"/><path d="M17 27c2 6 4 9 7 9s5-3 7-9"/></svg>',
+};
+const ICON_FOR = { ring: 'hand', bangle: 'hand', earring: 'face', necklace: 'body' };
+
+function cameraErrorMessage(err) {
+  if (!window.isSecureContext) return 'The camera only works on a secure (https) connection.';
+  switch (err?.name) {
+    case 'NotAllowedError':
+    case 'SecurityError':
+      return 'Camera access was blocked. Allow the camera for this site in your browser settings, or try on with a photo instead.';
+    case 'NotFoundError':
+    case 'OverconstrainedError':
+      return 'No camera was found on this device. You can still try on with a photo.';
+    case 'NotReadableError':
+      return 'Your camera is being used by another app. Close it and try again, or use a photo.';
+    default:
+      return 'We could not start the camera. You can try again or use a photo instead.';
+  }
+}
+
+export class TryOnStudio {
+  constructor(root, products, thumbs = {}) {
+    this.root = root;
+    this.products = products;
+    const q = (s) => root.querySelector(s);
+    this.el = {
+      stage: q('[data-stage]'),
+      video: q('[data-video]'),
+      photo: q('[data-photo]'),
+      canvas: q('[data-gl]'),
+      hint: q('[data-hint]'),
+      hintIcon: q('[data-hint-icon]'),
+      hintText: q('[data-hint-text]'),
+      loader: q('[data-loader]'),
+      loaderText: q('[data-loader-text]'),
+      error: q('[data-error]'),
+      errorText: q('[data-error-text]'),
+      name: q('[data-product-name]'),
+      kind: q('[data-product-kind]'),
+      dock: q('[data-dock]'),
+      size: q('[data-size]'),
+      file: q('[data-file]'),
+      shot: q('[data-shot]'),
+      shotImg: q('[data-shot-img]'),
+      shotSave: q('[data-shot-save]'),
+      shotShare: q('[data-shot-share]'),
+      status: q('[data-status]'),
+    };
+
+    this.renderer = createRenderer(this.el.canvas);
+    this.scene = new THREE.Scene();
+    addStudioLights(this.scene, 'room');
+    this.camera = new THREE.PerspectiveCamera(20, 1, 1, 10000);
+    this.map = new FrameMap();
+    this.mode = 'camera';
+    this.userScale = 1;
+    this.isOpen = false;
+    this.lastSeen = -1e9;
+    this.openedAt = 0;
+    this._loop = this._loop.bind(this);
+
+    this._buildDock(thumbs);
+    this._bind();
+  }
+
+  /* ---------------------------------------------------------------- ui */
+
+  _buildDock(thumbs) {
+    this.el.dock.innerHTML = '';
+    for (const p of this.products) {
+      const b = document.createElement('button');
+      b.className = 'dock-item';
+      b.type = 'button';
+      b.dataset.id = p.id;
+      b.setAttribute('aria-label', `Try on ${p.name}`);
+      b.innerHTML = `<span class="dock-item__img">${thumbs[p.id] ? `<img src="${thumbs[p.id]}" alt="">` : ''}</span><span class="dock-item__name">${p.name}</span>`;
+      b.addEventListener('click', () => this.selectProduct(p.id));
+      this.el.dock.appendChild(b);
+    }
+  }
+
+  setThumbnails(thumbs) {
+    this.el.dock.querySelectorAll('.dock-item').forEach((b) => {
+      const src = thumbs[b.dataset.id];
+      const holder = b.querySelector('.dock-item__img');
+      if (src && !holder.firstChild) holder.innerHTML = `<img src="${src}" alt="">`;
+    });
+  }
+
+  _bind() {
+    this.root.addEventListener('click', (e) => {
+      const action = e.target.closest('[data-action]')?.dataset.action;
+      if (action === 'close') this.close();
+      if (action === 'capture') this.capture();
+      if (action === 'upload') this.el.file.click();
+      if (action === 'retry') this.useCamera();
+      const mode = e.target.closest('[data-mode]')?.dataset.mode;
+      if (mode === 'camera') this.useCamera();
+      if (mode === 'photo') this.el.file.click();
+    });
+    this.el.file.addEventListener('change', () => {
+      const file = this.el.file.files?.[0];
+      if (file) this.usePhoto(file);
+      this.el.file.value = '';
+    });
+    this.el.size.addEventListener('input', () => {
+      this.userScale = parseFloat(this.el.size.value);
+      if (this.mode === 'photo') this.photoDirty = true;
+    });
+    this.root.querySelector('[data-shot-close]').addEventListener('click', () => this._closeShot());
+    this.el.shotShare.addEventListener('click', () => this._share());
+    document.addEventListener('keydown', (e) => {
+      if (!this.isOpen) return;
+      if (e.key === 'Escape') {
+        if (!this.el.shot.hidden) this._closeShot();
+        else this.close();
+      }
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && this.isOpen && this.mode === 'camera') this._stopCamera();
+      else if (!document.hidden && this.isOpen && this.mode === 'camera' && !this.stream) this.useCamera();
+    });
+  }
+
+  _setModeButtons() {
+    this.root.querySelectorAll('[data-mode]').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.dataset.mode === this.mode));
+    });
+  }
+
+  _loader(text) {
+    if (text) {
+      this.el.loaderText.textContent = text;
+      this.el.loader.hidden = false;
+    } else {
+      this.el.loader.hidden = true;
+    }
+  }
+
+  _error(text) {
+    if (text) {
+      this.el.errorText.textContent = text;
+      this.el.error.hidden = false;
+      this._loader(null);
+    } else {
+      this.el.error.hidden = true;
+    }
+  }
+
+  _status(text) {
+    this.el.status.textContent = text || '';
+    this.el.status.classList.toggle('is-on', !!text);
+  }
+
+  /* ------------------------------------------------------------ lifecycle */
+
+  async open(productId) {
+    this.root.hidden = false;
+    document.body.classList.add('is-locked');
+    requestAnimationFrame(() => this.root.classList.add('is-open'));
+    this.isOpen = true;
+    this.openedAt = performance.now();
+    this.selectProduct(productId || this.spec?.id || this.products[0].id);
+    if (this.mode === 'camera') this.useCamera();
+    else this.photoDirty = true;
+    cancelAnimationFrame(this.raf);
+    this.raf = requestAnimationFrame(this._loop);
+    this.root.querySelector('[data-action="close"]').focus({ preventScroll: true });
+  }
+
+  close() {
+    this.isOpen = false;
+    cancelAnimationFrame(this.raf);
+    this._stopCamera();
+    this.root.classList.remove('is-open');
+    document.body.classList.remove('is-locked');
+    this._closeShot();
+    setTimeout(() => {
+      if (!this.isOpen) this.root.hidden = true;
+    }, 250);
+    this.onClose?.();
+  }
+
+  async selectProduct(id) {
+    const spec = this.products.find((p) => p.id === id) || this.products[0];
+    this.spec = spec;
+    this.el.name.textContent = spec.name;
+    this.el.kind.textContent = spec.kind;
+    this.el.dock.querySelectorAll('.dock-item').forEach((b) => {
+      const on = b.dataset.id === spec.id;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-pressed', String(on));
+      if (on) b.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+    });
+    this.anchor?.dispose();
+    this.anchor = createAnchor(this, spec);
+    this.lastSeen = -1e9;
+    this.hintSince = performance.now();
+    this.el.hintIcon.innerHTML = ICONS[ICON_FOR[spec.tryOn]];
+    this.el.hintText.textContent = HINTS[spec.tryOn];
+    this.photoDirty = true;
+
+    const kind = TRACKER_FOR[spec.tryOn];
+    if (this.trackerKind === kind && this.tracker) return;
+    this.trackerKind = kind;
+    this.tracker = null;
+    const token = (this.token = (this.token || 0) + 1);
+    this._status('Loading try-on engine…');
+    try {
+      const tracker = await loadTracker(kind);
+      if (token !== this.token) return;
+      await tracker.setMode(this.mode === 'camera' ? 'VIDEO' : 'IMAGE');
+      if (token !== this.token) return;
+      this.tracker = tracker;
+      this.hintSince = performance.now();
+      this.photoDirty = true;
+      this._status(null);
+    } catch (err) {
+      console.error(err);
+      if (token === this.token) {
+        this._status(null);
+        this._error('The try-on engine could not load. Check your connection and try again.');
+      }
+    }
+  }
+
+  async useCamera() {
+    this.mode = 'camera';
+    this._setModeButtons();
+    this._error(null);
+    this.el.photo.hidden = true;
+    this.el.video.hidden = false;
+    this.anchor?.reset();
+    if (this.tracker) await this.tracker.setMode('VIDEO');
+    if (this.stream) return;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      this._error(cameraErrorMessage());
+      return;
+    }
+    this._loader('Starting camera…');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } },
+      });
+      if (!this.isOpen || this.mode !== 'camera') {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      this.stream = stream;
+      this.el.video.srcObject = stream;
+      await this.el.video.play().catch(() => {});
+      this._loader(null);
+      this.hintSince = performance.now();
+    } catch (err) {
+      console.warn(err);
+      this._error(cameraErrorMessage(err));
+    }
+  }
+
+  async usePhoto(file) {
+    this._stopCamera();
+    this.mode = 'photo';
+    this._setModeButtons();
+    this._error(null);
+    this._loader('Reading photo…');
+    const img = this.el.photo;
+    if (this.photoUrl) URL.revokeObjectURL(this.photoUrl);
+    this.photoUrl = URL.createObjectURL(file);
+    img.src = this.photoUrl;
+    try {
+      await img.decode();
+    } catch {
+      this._loader(null);
+      this._error('That file could not be opened as an image.');
+      return;
+    }
+    img.hidden = false;
+    this.el.video.hidden = true;
+    this._loader(null);
+    this.anchor?.reset();
+    if (this.tracker) await this.tracker.setMode('IMAGE');
+    this.photoDirty = true;
+    this.hintSince = performance.now();
+  }
+
+  _stopCamera() {
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.stream = null;
+    this.el.video.srcObject = null;
+    this.lastVideoTime = -1;
+  }
+
+  /* ----------------------------------------------------------------- loop */
+
+  _source() {
+    if (this.mode === 'camera') {
+      const v = this.el.video;
+      if (v.readyState < 2 || !v.videoWidth) return null;
+      return { el: v, w: v.videoWidth, h: v.videoHeight, fit: 'cover', mirror: true };
+    }
+    const img = this.el.photo;
+    if (!img.naturalWidth || img.hidden) return null;
+    return { el: img, w: img.naturalWidth, h: img.naturalHeight, fit: 'contain', mirror: false };
+  }
+
+  _resize() {
+    const w = this.el.stage.clientWidth;
+    const h = this.el.stage.clientHeight;
+    const pr = Math.min(window.devicePixelRatio || 1, 2);
+    if (w !== this._w || h !== this._h || pr !== this._pr) {
+      this._w = w;
+      this._h = h;
+      this._pr = pr;
+      this.renderer.setPixelRatio(pr);
+      this.renderer.setSize(w, h, false);
+      const d = h / 2 / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+      this.camera.aspect = w / h;
+      this.camera.position.set(0, 0, d);
+      this.camera.near = d * 0.05;
+      this.camera.far = d * 4;
+      this.camera.lookAt(0, 0, 0);
+      this.camera.updateProjectionMatrix();
+      this.photoDirty = true;
+    }
+  }
+
+  _loop(nowMs) {
+    if (!this.isOpen) return;
+    this.raf = requestAnimationFrame(this._loop);
+    const now = performance.now();
+    const dt = Math.min(0.05, (now - (this.prev || now)) / 1000);
+    this.prev = now;
+    this._resize();
+
+    const src = this._source();
+    const anchor = this.anchor;
+    if (src && anchor) {
+      this.map.update(this._w, this._h, src.w, src.h, src.fit, src.mirror);
+      let res = null;
+      try {
+        if (this.tracker && this.mode === 'camera' && this.tracker.mode === 'VIDEO') {
+          if (src.el.currentTime !== this.lastVideoTime) {
+            this.lastVideoTime = src.el.currentTime;
+            res = this.tracker.detectVideo(src.el, now);
+          }
+        } else if (this.tracker && this.mode === 'photo' && this.tracker.mode === 'IMAGE' && this.photoDirty) {
+          this.photoDirty = false;
+          anchor.reset();
+          res = this.tracker.detectImage(src.el);
+          this.photoFound = false;
+        }
+      } catch (err) {
+        console.error('[try-on] detection failed', err);
+      }
+      if (res) {
+        const found = anchor.apply(res, this.map, now / 1000);
+        if (found) {
+          this.lastSeen = now;
+          if (this.mode === 'photo') this.photoFound = true;
+        }
+      }
+    }
+
+    const visible = this.mode === 'photo' ? !!this.photoFound && !!src : now - this.lastSeen < 450;
+    if (anchor) {
+      anchor.setVisible(visible);
+      anchor.tick(dt, now / 1000);
+    }
+
+    const ready = !!this.tracker && !!src && this.el.error.hidden;
+    const showHint = ready && !visible && now - Math.max(this.lastSeen, this.hintSince || 0) > 1200;
+    this.el.hint.hidden = !showHint;
+    if (ready && !visible && !showHint && this.el.loader.hidden) this._status(LOOKING[this.spec.tryOn]);
+    else if (ready) this._status(null);
+
+    this.renderer.render(this.scene, this.camera);
+    if (this.captureRequested) {
+      this.captureRequested = false;
+      this._compose(src);
+    }
+  }
+
+  /* -------------------------------------------------------------- capture */
+
+  capture() {
+    if (!this._source()) return;
+    this.captureRequested = true;
+    this.root.classList.add('is-flash');
+    setTimeout(() => this.root.classList.remove('is-flash'), 350);
+  }
+
+  _compose(src) {
+    const pr = this._pr;
+    const W = Math.round(this._w * pr);
+    const H = Math.round(this._h * pr);
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#0e0c0b';
+    ctx.fillRect(0, 0, W, H);
+    const m = this.map;
+    ctx.save();
+    if (src.mirror) {
+      ctx.translate(W, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(src.el, m.ox * pr, m.oy * pr, m.dw * pr, m.dh * pr);
+    ctx.restore();
+    // Must happen in the same task as render() (no preserveDrawingBuffer).
+    ctx.drawImage(this.el.canvas, 0, 0, W, H);
+
+    const pad = 22 * pr;
+    ctx.font = `${Math.round(20 * pr)}px "Cormorant Garamond", Georgia, serif`;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.shadowColor = 'rgba(0,0,0,0.45)';
+    ctx.shadowBlur = 8 * pr;
+    ctx.fillText(`${BRAND.name} · ${this.spec.name}`, W - pad, H - pad);
+
+    c.toBlob((blob) => {
+      if (!blob) return;
+      this.shotBlob = blob;
+      if (this.shotUrl) URL.revokeObjectURL(this.shotUrl);
+      this.shotUrl = URL.createObjectURL(blob);
+      this.el.shotImg.src = this.shotUrl;
+      this.el.shotSave.href = this.shotUrl;
+      this.el.shotSave.download = `${BRAND.name}-${this.spec.id}.png`.toLowerCase();
+      const file = new File([blob], this.el.shotSave.download, { type: 'image/png' });
+      this.el.shotShare.hidden = !(navigator.canShare && navigator.canShare({ files: [file] }));
+      this.el.shot.hidden = false;
+    }, 'image/png');
+  }
+
+  async _share() {
+    if (!this.shotBlob) return;
+    const file = new File([this.shotBlob], this.el.shotSave.download, { type: 'image/png' });
+    try {
+      await navigator.share({ files: [file], title: `${this.spec.name} · ${BRAND.name}`, text: `Trying on the ${this.spec.name}` });
+    } catch {
+      /* cancelled */
+    }
+  }
+
+  _closeShot() {
+    this.el.shot.hidden = true;
+  }
+}
