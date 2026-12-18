@@ -1,6 +1,6 @@
 import './styles.css';
 import { BRAND, CATEGORIES, formatPrice, whatsappLink } from './config.js';
-import { getProducts } from './catalog.js';
+import { getProducts, photoThumb } from './catalog.js';
 import { METALS } from './three/materials.js';
 import { ProductScene, ViewManager, Viewer, renderThumbnails } from './three/stage.js';
 import { requestMotionAccess } from './tryon/gravity.js';
@@ -244,7 +244,7 @@ function openTryOn(id) {
         setTimeout(() => {
           // Photo pieces already are pictures; only modelled ones are rendered.
           thumbs = renderThumbnails(PRODUCTS.filter((p) => !isPhoto(p)));
-          for (const p of PRODUCTS) if (isPhoto(p)) thumbs[p.id] = p.photo.src;
+          for (const p of PRODUCTS) if (isPhoto(p)) thumbs[p.id] = photoThumb(p.photo);
           studio.setThumbnails(thumbs);
         }, 60);
       }

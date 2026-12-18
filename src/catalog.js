@@ -52,6 +52,30 @@ export const SAMPLE_PRODUCTS = [
     ],
     photo: { src: `${base}samples/necklace.png`, w: 130, h: 132, hang: { x: 0.5, y: 0 } },
   },
+  {
+    id: 'sample-photo-kada',
+    name: 'Photo Ruby Kadas (sample)',
+    category: 'bangles',
+    kind: 'Bangles',
+    model: 'photo',
+    tryOn: 'bangle',
+    metal: 'yellow22',
+    metals: ['yellow22'],
+    stone: 'Pair · photo try-on demo',
+    price: 124000,
+    description:
+      'A sample of photo try-on for a pair of bangles: each is a side-on photo of the band, wrapped round the wrist. The wrist on the left of the screen wears the left one.',
+    specs: [
+      ['Try-on', 'From a photo'],
+      ['Pieces', 'Pair: left and right'],
+      ['Size', '68 mm across · 14 mm band'],
+    ],
+    photo: {
+      pair: true,
+      left: { src: `${base}samples/kada-left.png`, w: 68, h: 14 },
+      right: { src: `${base}samples/kada-right.png`, w: 68, h: 14 },
+    },
+  },
 ];
 
 export function loadStaffProducts() {
@@ -66,6 +90,11 @@ export function loadStaffProducts() {
 /** Throws if the browser's storage is full (each photo is ~100–300 KB). */
 export function saveStaffProducts(list) {
   localStorage.setItem(KEY, JSON.stringify(list));
+}
+
+/** The picture to show in lists and thumbnails (a pair: its left piece). */
+export function photoThumb(photo) {
+  return photo.pair ? photo.left.src : photo.src;
 }
 
 export function getProducts() {

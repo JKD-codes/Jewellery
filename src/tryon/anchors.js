@@ -245,7 +245,7 @@ export class HandAnchor extends Anchor {
   constructor(studio, spec) {
     super(studio, spec);
     this.cfg = HAND[spec.tryOn];
-    this.jewel = buildJewel(spec, { env: 'room' });
+    this.jewel = buildJewel(spec, { env: 'room', single: true });
     this.jewels.push(this.jewel);
     this.holder = new THREE.Group();
     this.holder.add(this.jewel.root);
@@ -291,6 +291,7 @@ export class HandAnchor extends Anchor {
     this.shift = [0, 0];
     this.shiftFilter.reset();
     this.lastY.set(0, 0, 0);
+    this.onLeft = undefined;
   }
 
   /**
@@ -429,6 +430,16 @@ export class HandAnchor extends Anchor {
     const fc = this.pos.filter([c.x, c.y, c.z], t);
     this.holder.position.set(fc[0], fc[1], fc[2]);
     this.holder.scale.setScalar(ppm * this.studio.userScale);
+    // A photographed pair of bangles: the wrist on the left of the screen
+    // wears the left one. Switch only once it is well across the middle.
+    const setSide = this.jewel.parts.setSide;
+    if (setSide) {
+      const lim = map.W * 0.08;
+      if (this.onLeft === undefined || (this.onLeft && fc[0] > lim) || (!this.onLeft && fc[0] < -lim)) {
+        this.onLeft = fc[0] < 0;
+        setSide(this.onLeft);
+      }
+    }
     this.ppm = ppm;
     return true;
   }
@@ -527,8 +538,6 @@ export class FaceAnchor extends Anchor {
     this.sides = [-1, 1].map((o) => {
       const jewel = buildJewel(spec, { single: true, env: 'room' });
       this.jewels.push(jewel);
-      // A photographed earring: the other ear wears its mirror image.
-      if (o === 1) jewel.parts.flip?.();
       if (jewel.parts.post) jewel.parts.post.visible = false;
       const holder = new THREE.Group();
       const turn = new THREE.Group();
@@ -635,6 +644,9 @@ export class FaceAnchor extends Anchor {
     for (const s of this.sides) {
       // Each earring hangs from its own lobe, at the scale of its own depth.
       const d = this._project(s.o * lx, ly, lz, s.holder.position);
+      // A photographed pair: each ear wears the piece from its side of the
+      // photo (a single photo: mirrored on one side).
+      s.jewel.parts.setSide?.(s.holder.position.x < 0);
       s.ppm = (FOCAL * map.dh) / d / 10;
       const side = map.mirror ? -s.o : s.o;
       // Ear lobes face outward: turn the front of the earring with them.

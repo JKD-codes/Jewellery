@@ -43,13 +43,17 @@ const PRESENT = {
   pendant: { tilt: 0.08, axis: null, speed: 0, shadow: false, zoom: 1.0 },
   kada: { tilt: -1.0, axis: 'z', speed: 0.22, shadow: true, zoom: 1.05 },
   photo: { tilt: 0, axis: null, speed: 0, shadow: false, zoom: 1.0 },
+  photoBand: { tilt: 0.18, axis: 'y', speed: 0.3, shadow: true, zoom: 1.05 },
 };
+
+/** Which preset a product uses (photographed bangles are round, the rest flat). */
+const presetKey = (spec) => (spec.model === 'photo' ? (spec.tryOn === 'bangle' ? 'photoBand' : 'photo') : spec.model);
 
 /** A self-contained scene showing one product, used by every viewer. */
 export class ProductScene {
   constructor(spec, { metal, env = 'light', fov = 24, spread = false } = {}) {
     this.spec = spec;
-    this.present = PRESENT[spec.model];
+    this.present = PRESENT[presetKey(spec)];
     this.scene = new THREE.Scene();
     addStudioLights(this.scene, env);
 
@@ -224,6 +228,7 @@ const VIEW360 = {
   jhumka: { yaw: 0.35, pitch: 0.06 },
   pendant: { yaw: 0.25, pitch: 0.06 },
   kada: { yaw: 0.7, pitch: 0.38 },
+  photoBand: { yaw: 0.3, pitch: 0.2 },
 };
 const PRESETS360 = {
   front: { yaw: 0 },
@@ -279,7 +284,7 @@ export class Viewer {
     ps.spin.rotation.set(0, 0, 0);
     // Jhumka bells swing on their hinges as the turntable moves them.
     this.sways = (ps.jewel.parts.pieces || []).map((parts) => new JhumkaSway(parts));
-    this.home = VIEW360[spec.model] || { yaw: 0, pitch: 0.15 };
+    this.home = VIEW360[presetKey(spec)] || { yaw: 0, pitch: 0.15 };
     this.yaw = this.home.yaw;
     this.pitch = this.home.pitch;
     this.zoom = 1;
@@ -291,7 +296,7 @@ export class Viewer {
     this.pointers.clear();
     this._setPlaying(!reduceMotion);
     // A photographed piece is flat: no turntable, just a little tilt when dragged.
-    this.flat = spec.model === 'photo';
+    this.flat = presetKey(spec) === 'photo';
     if (this.flat) this._setPlaying(false);
     for (const el of [this.ui.top, this.ui.bottom]) if (el) el.style.display = this.flat ? 'none' : '';
     this.container.setAttribute('aria-label', `360° view of the ${spec.name}. Drag, or use the arrow keys, to turn it.`);

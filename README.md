@@ -51,22 +51,25 @@ Things to check on the phone: rings on the back of the hand, the kada with the f
 
 ## Photo try-on (no 3D modelling)
 
-Earrings and necklaces can also be added from a photo, with no 3D model:
+Earrings, necklaces and bangles can also be added from a photo, with no 3D model, on the staff page (`/staff.html`, a React page; also linked in the footer as "Staff: add a piece"):
 
-1. Open `/staff.html` (also linked in the footer as "Staff: add a piece").
-2. Pick Earring pair or Necklace, then take or choose a photo of the piece on a plain background (dark cloth for pearls or white stones).
-3. Check the cut-out (the slider sets how much background is removed), tap where an earring hangs from, and enter its real length (earrings) or width (necklaces) in mm.
-4. Name it, give a price, press **Make live**, then **Try it on now**.
+1. Choose **Earrings**, **Necklace** or **Bangles**, then **Single piece** or **Pair** (earrings and bangles).
+2. Take or upload a photo on a plain background (dark cloth for pearls and white stones).
+   - Earrings: lying flat, hook at the top. A pair: side by side, a finger's width apart.
+   - Necklace: flat in a U shape, clasp at the top.
+   - Bangles: standing on edge, photographed from the side so the band shows as a strip. A pair: side by side.
+3. Check the cut-out. A pair is split automatically: the piece on the left of the photo is the **Left** one and shows on the left of the screen, the right one on the right (**Swap left / right** if needed). Tap an earring to move its hang point onto the hook.
+4. Enter the real size of one piece in mm (a pair shares the same scale), a name and a price, press **Make live**, then **Try it on now**.
 
-The piece appears in the collection with a "Photo try-on" badge. Earrings hang from the lobes (the other ear wears the mirror image) and swing with the existing jhumka physics; necklaces sit at the base of the neck, sized from the shoulders. Two samples are included in `public/samples/`.
+In the try-on, each ear (or wrist) wears the piece for its side of the screen; a single photo is mirrored for the other side. Earrings swing with the jhumka physics; necklaces sit at the base of the neck, sized from the shoulders; a bangle's side photo is wrapped round the wrist as a curved band. Samples are in `public/samples/`.
 
-This is a demo of the pipeline: background removal is a colour key that runs in the browser (`src/staff/cutout.js`), and pieces are saved in that browser's localStorage (`src/catalog.js`), so they show only on the device that added them. For production, swap in an AI cut-out (BiRefNet) and a database plus file storage, as described in the pipeline plan.
+This is a demo of the pipeline: background removal is a colour key that runs in the browser (`src/staff/cutout.js`), and pieces are saved in that browser's localStorage (`src/catalog.js`), so they show only on the device that added them. For production, swap in an AI cut-out (BiRefNet) and a database plus file storage.
 
 | Path | What it does |
 | --- | --- |
-| `src/three/photo.js` | Builds a photo piece: the cut-out on a flat plane at real size in mm, hung from its hang point. |
+| `src/three/photo.js` | Builds photo pieces at real size in mm: flat pictures for earrings and necklaces, a wrapped band for bangles, and left/right pictures for pairs. |
 | `src/catalog.js` | The catalogue: modelled pieces, photo samples, and staff pieces that are live. |
-| `staff.html`, `src/staff/` | The staff page and the in-browser cut-out. |
+| `staff.html`, `src/staff/` | The React staff page (`App.jsx`), its styles (built on the shop's `styles.css`), and the cut-out and pair splitting (`cutout.js`). |
 | `public/_headers` | The same headers as `vercel.json`, for Cloudflare Pages. |
 
 ## Build

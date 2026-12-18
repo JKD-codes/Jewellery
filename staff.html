@@ -4,68 +4,18 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="robots" content="noindex" />
-    <title>Staff · Add a piece</title>
+    <meta name="theme-color" content="#12100e" />
+    <title>Staff studio · Add a piece</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400;1,500&family=Marcellus&family=Spectral:ital,wght@0,300;0,400;0,500;1,300&display=swap"
+      rel="stylesheet"
+    />
   </head>
   <body>
-    <header class="top">
-      <a class="top__brand" href="./">← Shop</a>
-      <h1>Add a piece</h1>
-    </header>
-
-    <main class="wrap">
-      <section class="step">
-        <h2><span>1</span> What is it?</h2>
-        <div class="types" data-types>
-          <label><input type="radio" name="type" value="earring" checked /><b>Earring pair</b><small>Photograph one earring</small></label>
-          <label><input type="radio" name="type" value="necklace" /><b>Necklace or pendant</b><small>Lay it flat in a U, clasp at the top</small></label>
-          <label class="is-off"><input type="radio" name="type" value="ring" disabled /><b>Ring or bangle</b><small>Coming next (3D templates)</small></label>
-        </div>
-      </section>
-
-      <section class="step">
-        <h2><span>2</span> Photo</h2>
-        <p class="hint">Plain, even background (white card or grey cloth), piece flat, phone held straight above it. For pearls or white stones use a dark background.</p>
-        <div class="row">
-          <label class="btn">Take photo<input type="file" accept="image/*" capture="environment" data-file hidden /></label>
-          <label class="btn btn--ghost">Choose from gallery<input type="file" accept="image/*" data-file hidden /></label>
-        </div>
-      </section>
-
-      <section class="step" data-edit hidden>
-        <h2><span>3</span> Check the cut-out</h2>
-        <div class="preview">
-          <canvas data-preview></canvas>
-          <p class="preview__note" data-tap-note>Tap where the earring hangs from (the hook).</p>
-        </div>
-        <label class="field">
-          <span>Background removal <output data-tol-out></output></span>
-          <input type="range" min="8" max="90" value="34" data-tol />
-        </label>
-        <label class="check"><input type="checkbox" checked data-holes /> Remove background showing through gaps in the piece</label>
-      </section>
-
-      <section class="step" data-details hidden>
-        <h2><span>4</span> Size and details</h2>
-        <label class="field">
-          <span data-size-label>Length, top of hook to bottom (mm)</span>
-          <input type="number" inputmode="decimal" min="3" max="400" step="0.5" value="34" data-size />
-        </label>
-        <p class="hint" data-size-out></p>
-        <label class="field"><span>Name</span><input type="text" maxlength="60" placeholder="e.g. Kemp Jhumka, Small" data-name /></label>
-        <label class="field"><span>Price (₹)</span><input type="number" inputmode="numeric" min="0" step="1" placeholder="48500" data-price /></label>
-        <label class="field"><span>Description (optional)</span><textarea rows="2" maxlength="240" data-desc></textarea></label>
-        <button class="btn btn--gold btn--wide" type="button" data-live>Make live</button>
-        <p class="msg" data-msg role="status"></p>
-      </section>
-
-      <section class="step">
-        <h2>Pieces added on this device</h2>
-        <ul class="list" data-list></ul>
-        <p class="hint">Demo storage: pieces are saved in this browser only. In the full version they go to the shop's database and appear on every device.</p>
-      </section>
-    </main>
-
-    <script type="module" src="/src/staff/staff.js"></script>
+    <div id="root"></div>
+    <script type="module" src="/src/staff/main.jsx"></script>
   </body>
 </html>

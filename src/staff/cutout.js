@@ -1,20 +1,20 @@
 /*
- * Background removal for a piece photographed on a plain background.
+ * Background removal for pieces photographed on a plain background, and
+ * splitting a photographed pair into its left and right piece.
  *
- * DEMO VERSION: a colour key that runs in the browser, so this works with
- * no server and no API key. It finds the background colour from the photo's
+ * DEMO VERSION: a colour key that runs in the browser, so it works with no
+ * server and no API key. It finds the background colour from the photo's
  * border, floods the background in from the edges, softens the outline and
- * drops stray specks. It is good on a plain, evenly lit card or cloth.
+ * drops stray specks. Good on a plain, evenly lit card or cloth.
  *
- * In production this step is replaced by an AI cut-out model (BiRefNet,
- * MIT licence) called from the pipeline, which also handles busy
- * backgrounds and white stones on white.
+ * In production the background removal is replaced by an AI cut-out model
+ * (BiRefNet, MIT licence) called from the pipeline; the pair splitting
+ * below stays the same.
  */
 
-const MAX_SIDE = 1400; // work size
-const OUT_SIDE = 800; // saved size
+const MAX_SIDE = 1600; // working size
+const OUT_SIDE = 800; // saved size of each piece
 
-/** Background distance: colour counts more than brightness, so soft shadows on the card are ignored. */
 function toYCC(r, g, b) {
   const y = 0.299 * r + 0.587 * g + 0.114 * b;
   return [y, 0.564 * (b - y), 0.713 * (r - y)];
@@ -26,11 +26,12 @@ function median(arr) {
 }
 
 /**
- * @param {HTMLImageElement|ImageBitmap} img
+ * Remove the background.
+ * @param {ImageBitmap|HTMLImageElement} img
  * @param {{tol:number, holes:boolean}} opts tol: 8 (gentle) .. 90 (strong)
- * @returns {HTMLCanvasElement} the cut-out, cropped to the piece
+ * @returns {{canvas: HTMLCanvasElement, alpha: Uint8ClampedArray, W: number, H: number}}
  */
-export function cutOut(img, { tol = 34, holes = true } = {}) {
+export function removeBackground(img, { tol = 34, holes = true } = {}) {
   const k = Math.min(1, MAX_SIDE / Math.max(img.width, img.height));
   const W = Math.round(img.width * k);
   const H = Math.round(img.height * k);
@@ -60,7 +61,8 @@ export function cutOut(img, { tol = 34, holes = true } = {}) {
   }
   const bg = [median(Ys), median(Bs), median(Rs)];
 
-  // 2. Distance of every pixel from the background colour.
+  // 2. Distance from the background colour. Colour counts more than
+  //    brightness, so soft shadows on the card are ignored.
   const dist = new Float32Array(N);
   for (let p = 0, i = 0; p < N; p++, i += 4) {
     const [Y, Cb, Cr] = toYCC(px[i], px[i + 1], px[i + 2]);
@@ -97,36 +99,33 @@ export function cutOut(img, { tol = 34, holes = true } = {}) {
     if (p < N - W) seed(p + W);
   }
 
-  // Connected regions of a mask; calls back with each region's pixel list.
+  // Connected regions of a mask; calls back with each region's size and pixels.
   const label = new Int32Array(N);
+  const buf = new Int32Array(N);
   function regions(test, each) {
     label.fill(0);
     let id = 0;
     for (let s = 0; s < N; s++) {
       if (label[s] || !test(s)) continue;
       id++;
-      const pix = [];
+      let n = 0;
       label[s] = id;
       stack[0] = s;
       sp = 1;
       while (sp) {
         const p = stack[--sp];
-        pix.push(p);
+        buf[n++] = p;
         const x = p % W;
-        const nb = [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, p >= W ? p - W : -1, p < N - W ? p + W : -1];
-        for (const q of nb) {
-          if (q >= 0 && !label[q] && test(q)) {
-            label[q] = id;
-            stack[sp++] = q;
-          }
-        }
+        if (x > 0 && !label[p - 1] && test(p - 1)) (label[p - 1] = id), (stack[sp++] = p - 1);
+        if (x < W - 1 && !label[p + 1] && test(p + 1)) (label[p + 1] = id), (stack[sp++] = p + 1);
+        if (p >= W && !label[p - W] && test(p - W)) (label[p - W] = id), (stack[sp++] = p - W);
+        if (p < N - W && !label[p + W] && test(p + W)) (label[p + W] = id), (stack[sp++] = p + W);
       }
-      each(pix);
+      each(buf.subarray(0, n));
     }
   }
 
-  // 4. Background seen through gaps inside the piece (a jhumka's open
-  //    work, the inside of a necklace's U): same colour, enclosed.
+  // 4. Background showing through gaps inside the piece.
   if (holes) {
     const minHole = N * 0.0002;
     regions(
@@ -137,21 +136,23 @@ export function cutOut(img, { tol = 34, holes = true } = {}) {
     );
   }
 
-  // 5. Keep the piece, drop specks of dust and noise.
-  let largest = 0;
-  const parts = [];
+  // 5. Keep the pieces, drop dust and noise (anything under 1% of the
+  //    biggest part; a pair's two pieces are both kept).
+  const sizes = [];
+  regions(
+    (p) => !isBg[p],
+    (pix) => sizes.push(pix.length),
+  );
+  const keepFrom = Math.max(...sizes, 0) * 0.01;
+  const alpha = new Uint8ClampedArray(N);
   regions(
     (p) => !isBg[p],
     (pix) => {
-      parts.push(pix);
-      largest = Math.max(largest, pix.length);
+      if (pix.length >= keepFrom) for (const p of pix) alpha[p] = 255;
     },
   );
-  const alpha = new Uint8ClampedArray(N);
-  for (const pix of parts) if (pix.length >= largest * 0.01) for (const p of pix) alpha[p] = 255;
 
-  // 6. Soft outline: edge pixels take a partial alpha from how far they are
-  //    from the background colour.
+  // 6. Soft outline from how far edge pixels are from the background colour.
   const lo = tol * 0.55;
   const hi = tol * 1.6;
   for (let p = 0; p < N; p++) {
@@ -164,40 +165,107 @@ export function cutOut(img, { tol = 34, holes = true } = {}) {
       alpha[p] = Math.round(255 * Math.max(0.35, t * t * (3 - 2 * t)));
     }
   }
+  for (let p = 0, i = 3; p < N; p++, i += 4) px[i] = alpha[p];
+  ctx.putImageData(im, 0, 0);
+  return { canvas: cv, alpha, W, H };
+}
 
-  // 7. Crop to the piece (with a little margin) and write the result.
-  let x0 = W;
-  let y0 = H;
-  let x1 = -1;
-  let y1 = -1;
-  for (let p = 0, i = 3; p < N; p++, i += 4) {
-    px[i] = alpha[p];
-    if (alpha[p] > 40) {
-      const x = p % W;
-      const y = (p - x) / W;
-      if (x < x0) x0 = x;
-      if (x > x1) x1 = x;
-      if (y < y0) y0 = y;
-      if (y > y1) y1 = y;
+/** Bounding box of the opaque pixels between columns x0..x1. */
+function bbox(alpha, W, H, x0 = 0, x1 = W - 1) {
+  let l = W;
+  let r = -1;
+  let t = H;
+  let b = -1;
+  for (let y = 0; y < H; y++) {
+    const row = y * W;
+    for (let x = x0; x <= x1; x++) {
+      if (alpha[row + x] > 40) {
+        if (x < l) l = x;
+        if (x > r) r = x;
+        if (y < t) t = y;
+        if (y > b) b = y;
+      }
     }
   }
-  if (x1 < 0) throw new Error('Nothing found in the photo. Try a lower background removal setting.');
-  ctx.putImageData(im, 0, 0);
-  const pad = Math.round(Math.max(x1 - x0, y1 - y0) * 0.01);
-  x0 = Math.max(0, x0 - pad);
-  y0 = Math.max(0, y0 - pad);
-  x1 = Math.min(W - 1, x1 + pad);
-  y1 = Math.min(H - 1, y1 + pad);
-  const cw = x1 - x0 + 1;
-  const ch = y1 - y0 + 1;
+  return r < 0 ? null : { l, r, t, b, area: (r - l + 1) * (b - t + 1) };
+}
+
+/**
+ * Where a photographed pair divides: the widest empty gap between them,
+ * or failing that the emptiest column near the middle.
+ */
+function splitColumn(alpha, W, H, box) {
+  const n = box.r - box.l + 1;
+  const count = new Int32Array(n);
+  for (let y = box.t; y <= box.b; y++) {
+    const row = y * W;
+    for (let x = box.l; x <= box.r; x++) if (alpha[row + x] > 40) count[x - box.l]++;
+  }
+  const from = Math.round(n * 0.2);
+  const to = Math.round(n * 0.8);
+  let best = null;
+  for (let i = from; i < to; i++) {
+    if (count[i]) continue;
+    let j = i;
+    while (j < to && !count[j]) j++;
+    if (!best || j - i > best.len) best = { at: Math.round((i + j) / 2), len: j - i };
+    i = j;
+  }
+  if (best) return box.l + best.at;
+  let min = Infinity;
+  let at = Math.round(n / 2);
+  for (let i = Math.round(n * 0.35); i < Math.round(n * 0.65); i++) {
+    if (count[i] < min) {
+      min = count[i];
+      at = i;
+    }
+  }
+  return box.l + at;
+}
+
+/** Crop one piece, shrink it to the saved size, and turn it if asked. */
+function crop(src, box, W, H, { landscape }) {
+  const pad = Math.round(Math.max(box.r - box.l, box.b - box.t) * 0.01);
+  const x0 = Math.max(0, box.l - pad);
+  const y0 = Math.max(0, box.t - pad);
+  const cw = Math.min(W - 1, box.r + pad) - x0 + 1;
+  const ch = Math.min(H - 1, box.b + pad) - y0 + 1;
+  const turn = landscape && ch > cw;
   const s = Math.min(1, OUT_SIDE / Math.max(cw, ch));
   const out = document.createElement('canvas');
-  out.width = Math.round(cw * s);
-  out.height = Math.round(ch * s);
-  const octx = out.getContext('2d');
-  octx.imageSmoothingQuality = 'high';
-  octx.drawImage(cv, x0, y0, cw, ch, 0, 0, out.width, out.height);
-  return out;
+  out.width = Math.round((turn ? ch : cw) * s);
+  out.height = Math.round((turn ? cw : ch) * s);
+  const ctx = out.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  if (turn) {
+    ctx.translate(out.width, 0);
+    ctx.rotate(Math.PI / 2);
+  }
+  ctx.drawImage(src, x0, y0, cw, ch, 0, 0, Math.round(cw * s), Math.round(ch * s));
+  // pxW/pxH: the piece's size in working pixels, so a pair shares one scale.
+  return { canvas: out, pxW: turn ? ch : cw, pxH: turn ? cw : ch };
+}
+
+/**
+ * The piece, or the two pieces of a pair (left first, as photographed).
+ * @param {{canvas, alpha, W, H}} cut from removeBackground
+ * @param {{pair: boolean, landscape: boolean}} opts landscape: turn each
+ *   piece to lie wider than tall (a bangle's band)
+ */
+export function findPieces(cut, { pair = false, landscape = false } = {}) {
+  const { canvas, alpha, W, H } = cut;
+  const all = bbox(alpha, W, H);
+  if (!all) throw new Error('Nothing found in the photo. Try less background removal.');
+  if (!pair) return [crop(canvas, all, W, H, { landscape })];
+
+  const at = splitColumn(alpha, W, H, all);
+  const left = bbox(alpha, W, H, all.l, at - 1);
+  const right = bbox(alpha, W, H, at, all.r);
+  const small = (a, b) => !a || !b || Math.min(a.area, b.area) < Math.max(a.area, b.area) * 0.25;
+  if (small(left, right)) {
+    throw new Error('Could not find two pieces. Lay the pair side by side with a small gap, or switch to Single.');
+  }
+  return [crop(canvas, left, W, H, { landscape }), crop(canvas, right, W, H, { landscape })];
 }
 
 /** Where an earring hangs from: the middle of its topmost part. */
@@ -225,7 +293,7 @@ export function findHook(canvas) {
   return { x: n ? sx / n / W : 0.5, y: top / H };
 }
 
-/** The cut-out as a compact data URL (WebP where the browser can write it). */
+/** A piece as a compact data URL (WebP where the browser can write it). */
 export function toDataURL(canvas) {
   const webp = canvas.toDataURL('image/webp', 0.9);
   return webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/png');
