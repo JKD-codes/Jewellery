@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
@@ -12,5 +13,9 @@ export default defineConfig({
   build: {
     target: 'es2020',
     chunkSizeWarningLimit: 900,
+    rollupOptions: {
+      // The shop, and the staff page where pieces are photographed and made live.
+      input: { main: resolve(import.meta.dirname, 'index.html'), staff: resolve(import.meta.dirname, 'staff.html') },
+    },
   },
 });

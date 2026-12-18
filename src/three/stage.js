@@ -42,6 +42,7 @@ const PRESENT = {
   jhumka: { tilt: 0.05, axis: null, speed: 0, shadow: false, zoom: 1.02 },
   pendant: { tilt: 0.08, axis: null, speed: 0, shadow: false, zoom: 1.0 },
   kada: { tilt: -1.0, axis: 'z', speed: 0.22, shadow: true, zoom: 1.05 },
+  photo: { tilt: 0, axis: null, speed: 0, shadow: false, zoom: 1.0 },
 };
 
 /** A self-contained scene showing one product, used by every viewer. */
@@ -289,6 +290,10 @@ export class Viewer {
     this.idle = IDLE; // start turning straight away
     this.pointers.clear();
     this._setPlaying(!reduceMotion);
+    // A photographed piece is flat: no turntable, just a little tilt when dragged.
+    this.flat = spec.model === 'photo';
+    if (this.flat) this._setPlaying(false);
+    for (const el of [this.ui.top, this.ui.bottom]) if (el) el.style.display = this.flat ? 'none' : '';
     this.container.setAttribute('aria-label', `360° view of the ${spec.name}. Drag, or use the arrow keys, to turn it.`);
     this._resize();
     if (!this.running) {
@@ -440,8 +445,10 @@ export class Viewer {
     // The free area between the badge and the controls, where the piece is framed.
     const box = this.container.getBoundingClientRect();
     // (The badge is a small corner label: the piece may pass behind it.)
-    const top = this.ui.top ? Math.max(0, this.ui.top.getBoundingClientRect().bottom - box.top) * 0.4 : 0;
-    const bottom = this.ui.bottom ? Math.max(0, box.bottom - this.ui.bottom.getBoundingClientRect().top) : 0;
+    // (Hidden for a flat photo piece: then the whole stage is free.)
+    const shown = !this.flat;
+    const top = shown && this.ui.top ? Math.max(0, this.ui.top.getBoundingClientRect().bottom - box.top) * 0.4 : 0;
+    const bottom = shown && this.ui.bottom ? Math.max(0, box.bottom - this.ui.bottom.getBoundingClientRect().top) : 0;
     this.frame = { w, h, top, bottom };
   }
 
@@ -470,6 +477,10 @@ export class Viewer {
 
   _apply() {
     const ps = this.ps;
+    if (this.flat) {
+      this.yaw = clamp(this.yaw, -0.35, 0.35);
+      this.pitch = clamp(this.pitch, -0.2, 0.25);
+    }
     // A pair of earrings turns side by side, each on its own spot.
     const turn = ps.jewel.parts.turn;
     if (turn) for (const { obj, rest } of turn) obj.rotation.y = rest + this.yaw;

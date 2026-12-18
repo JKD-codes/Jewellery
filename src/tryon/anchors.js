@@ -523,9 +523,12 @@ export class FaceAnchor extends Anchor {
     this.group.add(this.occ);
 
     this.isStud = spec.model === 'studs';
+    this.isPhoto = spec.model === 'photo';
     this.sides = [-1, 1].map((o) => {
       const jewel = buildJewel(spec, { single: true, env: 'room' });
       this.jewels.push(jewel);
+      // A photographed earring: the other ear wears its mirror image.
+      if (o === 1) jewel.parts.flip?.();
       if (jewel.parts.post) jewel.parts.post.visible = false;
       const holder = new THREE.Group();
       const turn = new THREE.Group();
@@ -636,7 +639,8 @@ export class FaceAnchor extends Anchor {
       const side = map.mirror ? -s.o : s.o;
       // Ear lobes face outward: turn the front of the earring with them.
       s.holder.quaternion.copy(this.Rs);
-      s.turn.rotation.y = side * (this.isStud ? 0.55 : 0.35);
+      // (A flat photo turns less, so it never shows its edge face-on.)
+      s.turn.rotation.y = side * (this.isStud ? 0.55 : this.isPhoto ? 0.12 : 0.35);
       // Past ~55° the far ear is wholly behind the head: stop drawing it
       // (with hysteresis). Before that the stand-ins hide it gradually.
       const nz = (e[2] * s.o + e[8] * 0.3) / 1.044;
@@ -764,6 +768,10 @@ export class PoseAnchor extends Anchor {
     this.body.add(neck);
     this.neck = neck;
 
+    // A photographed necklace hangs as one flat piece from the base of the neck.
+    this.isPhoto = spec.model === 'photo';
+    this.photoSwing = new Swing({ length: 60, damping: 10, limit: 0.12 });
+
     // Soft contact shadow where the pendant lies on the skin.
     const pendant = this.jewel.parts.pendant;
     const shadowGeo = new THREE.PlaneGeometry(1, 1);
@@ -778,7 +786,7 @@ export class PoseAnchor extends Anchor {
     const shadow = new THREE.Mesh(shadowGeo, shadowMat);
     shadow.scale.set(14, 19, 1);
     shadow.position.set(0.6, -9.6, -2.2);
-    pendant.add(shadow);
+    if (pendant) pendant.add(shadow);
 
     this.posF = new OneEuroVec(2, 1.2, 0.012);
     this.axisF = new OneEuroVec(3, 1.2, 0.6);
@@ -797,6 +805,7 @@ export class PoseAnchor extends Anchor {
     this.sizeF.reset();
     this.chainSwing.reset();
     this.pendSwing.reset();
+    this.photoSwing.reset();
     this.state = null;
   }
 
@@ -870,6 +879,17 @@ export class PoseAnchor extends Anchor {
     const base = clamp(st.mouthAbove / ppm - NECK.notch, 0, NECK.notchMax);
     const hTop = base + NECK.sides;
     this.neck.position.y = base - 15 + 85;
+    if (this.isPhoto) {
+      // Top centre of the photo where the chain meets the neck, in front of
+      // the neck's stand-in, swaying a little toward real "down".
+      const root = this.jewel.root;
+      this.body.localToWorld(root.position.set(0, hTop, NECK.neck.z + NECK.neck.radius[1] + 6));
+      _p.copy(root.position).divideScalar(ppm);
+      const dn = this.photoSwing.step(dt, _p, rest, Zw);
+      root.quaternion.setFromUnitVectors(rest, dn).multiply(this.bodyQ);
+      root.scale.setScalar(ppm * us);
+      return;
+    }
     // Chain: the lowest point drifts toward real "down" (lean, sway).
     this.body.localToWorld(_p.set(0, hTop, 0)).divideScalar(ppm);
     const dc = this.chainSwing.step(dt, _p, rest, Zw);

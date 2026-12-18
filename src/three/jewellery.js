@@ -9,6 +9,7 @@ import {
   outlines,
 } from './geometry.js';
 import { createMetal, createPearlMaterial, getGemMaterial, setMetal } from './materials.js';
+import { buildPhoto } from './photo.js';
 
 /*
  * Every piece is modelled procedurally at real size, in millimetres, so the
@@ -43,6 +44,7 @@ class Jewel {
     this.radius = 12;
     this.metal = spec.metal;
     this.ownGeometries = [];
+    this.otherMaterials = []; // dispose callbacks for anything else a builder made
     this.parts = {};
     this.animate = null;
     this.env = spec.env || 'light';
@@ -85,6 +87,7 @@ class Jewel {
     this.ownGeometries.forEach((g) => g.dispose());
     this.metalMaterials.forEach((m) => m.dispose());
     this._pearl?.dispose();
+    this.otherMaterials.forEach((d) => d());
   }
 }
 
@@ -789,6 +792,7 @@ const BUILDERS = {
   jhumka: buildJhumka,
   pendant: buildPendant,
   kada: buildKada,
+  photo: buildPhoto,
 };
 
 /**

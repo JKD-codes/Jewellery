@@ -1,8 +1,12 @@
 import './styles.css';
-import { BRAND, CATEGORIES, PRODUCTS, formatPrice, whatsappLink } from './config.js';
+import { BRAND, CATEGORIES, formatPrice, whatsappLink } from './config.js';
+import { getProducts } from './catalog.js';
 import { METALS } from './three/materials.js';
 import { ProductScene, ViewManager, Viewer, renderThumbnails } from './three/stage.js';
 import { requestMotionAccess } from './tryon/gravity.js';
+
+const PRODUCTS = getProducts();
+const isPhoto = (p) => p.model === 'photo';
 
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -77,8 +81,8 @@ grid.innerHTML = PRODUCTS.map(
   (p, i) => `
   <article class="card reveal" style="--d:${(i % 3) * 0.08}s" data-id="${p.id}" data-category="${p.category}">
     <button class="card__stage" type="button" data-open="${p.id}" aria-label="View the ${p.name} in 360°">
-      <span class="card__badge">Try-on</span>
-      <span class="card__360" aria-hidden="true">${ICONS.spin}360°</span>
+      <span class="card__badge">${isPhoto(p) ? 'Photo try-on' : 'Try-on'}</span>
+      ${isPhoto(p) ? '' : `<span class="card__360" aria-hidden="true">${ICONS.spin}360°</span>`}
     </button>
     <div class="card__body">
       <p class="card__kind">${p.kind}</p>
@@ -238,7 +242,9 @@ function openTryOn(id) {
       studio.open(id);
       if (!thumbs && views) {
         setTimeout(() => {
-          thumbs = renderThumbnails(PRODUCTS);
+          // Photo pieces already are pictures; only modelled ones are rendered.
+          thumbs = renderThumbnails(PRODUCTS.filter((p) => !isPhoto(p)));
+          for (const p of PRODUCTS) if (isPhoto(p)) thumbs[p.id] = p.photo.src;
           studio.setThumbnails(thumbs);
         }, 60);
       }

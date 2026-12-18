@@ -49,6 +49,26 @@ When the try-on opens, the browser asks for the camera. On iPhone, Safari also a
 
 Things to check on the phone: rings on the back of the hand, the kada with the forearm raised and lowered (it should slide) and with the wrist bent, jhumkas and studs while turning the head (only the ear you can see should show its earring), the necklace with shoulders in view, the size slider, and saving a photo. To move the earrings onto your own lobes, drag one; the position is remembered, and a double tap resets it.
 
+## Photo try-on (no 3D modelling)
+
+Earrings and necklaces can also be added from a photo, with no 3D model:
+
+1. Open `/staff.html` (also linked in the footer as "Staff: add a piece").
+2. Pick Earring pair or Necklace, then take or choose a photo of the piece on a plain background (dark cloth for pearls or white stones).
+3. Check the cut-out (the slider sets how much background is removed), tap where an earring hangs from, and enter its real length (earrings) or width (necklaces) in mm.
+4. Name it, give a price, press **Make live**, then **Try it on now**.
+
+The piece appears in the collection with a "Photo try-on" badge. Earrings hang from the lobes (the other ear wears the mirror image) and swing with the existing jhumka physics; necklaces sit at the base of the neck, sized from the shoulders. Two samples are included in `public/samples/`.
+
+This is a demo of the pipeline: background removal is a colour key that runs in the browser (`src/staff/cutout.js`), and pieces are saved in that browser's localStorage (`src/catalog.js`), so they show only on the device that added them. For production, swap in an AI cut-out (BiRefNet) and a database plus file storage, as described in the pipeline plan.
+
+| Path | What it does |
+| --- | --- |
+| `src/three/photo.js` | Builds a photo piece: the cut-out on a flat plane at real size in mm, hung from its hang point. |
+| `src/catalog.js` | The catalogue: modelled pieces, photo samples, and staff pieces that are live. |
+| `staff.html`, `src/staff/` | The staff page and the in-browser cut-out. |
+| `public/_headers` | The same headers as `vercel.json`, for Cloudflare Pages. |
+
 ## Build
 
 ```bash
